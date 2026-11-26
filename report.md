@@ -682,7 +682,7 @@ Es importante aclarar que los resultados corresponden a las ejecuciones realizad
 
 | Técnica | Cantidad de pruebas |
 |---|---:|
-| Pruebas manuales | 109 |
+| Pruebas manuales | 120 |
 | Randoop sin `repOk` | 45 |
 | Randoop con `repOk` | 523 |
 | Randoop con `repOk` + `@CheckRep` | 41 |
@@ -937,7 +937,7 @@ El trabajo se desarrolló siguiendo las **fases** propuestas en la consigna:
 
 Los **tests unitarios** son fundamentales para **registrar el comportamiento del sistema ante casos de borde** que no suelen ocurrir mediante el uso normal de la interfaz del juego.
 
-Para instrumentar estas ejecuciones, se utilizó **Chicory** sobre el corredor de JUnit, pasándole explícitamente las **109 pruebas manuales** realizadas por el grupo.
+Para instrumentar estas ejecuciones, se utilizó **Chicory** sobre el corredor de JUnit, pasándole explícitamente las **120 pruebas manuales** realizadas por el grupo.
 
 El **comando** utilizado para restringir la instrumentación a las clases `Board` y `Cell` fue:
 
