@@ -66,6 +66,74 @@ public class Board {
     }
 
     /**
+     * Construye un tablero de 2048 con tamaño por defecto (4x4),
+     * a partir de una representación textual.
+     * 
+     * La cadena debe contener exactamente 16 valores enteros
+     * separados por comas, encerrados entre corchetes. Cada
+     * valor debe ser 0 o bien una potencia de 2.
+     * 
+     * Ejemplo: "[0,0,0,0,4,2,0,0,0,0,0,0,2,2,2,2]".
+     * 
+     * @param tableroInicial representación textual del tablero inicial.
+     * @throws IllegalArgumentException si la cadena es nula, tiene un
+     *         formato incorrecto, una cantidad incorrecta de valores
+     *         o contiene valores inválidos.
+     */
+    public Board (String tableroInicial) {
+        // Se verifica que la representación recibida no sea nula.
+        if (tableroInicial == null) {
+            throw new IllegalArgumentException ("El tablero inicial no puede ser nulo.");
+        }
+
+        // Se eliminan espacios en blanco al principio y al final de la cadena.
+        String entrada = tableroInicial.trim ();
+
+        // Se comprueba que la cadena esté encerrada entre corchetes.
+        if (!entrada.startsWith ("[") || !entrada.endsWith ("]")) {
+            throw new IllegalArgumentException ("El tablero debe estar encerrado entre corchetes.");
+        }
+
+        // Se quitan los corchetes y se conservan únicamente los valores.
+        String contenido = entrada.substring (1, entrada.length () - 1);
+
+        // Se separan los valores utilizando la coma como delimitador.
+        String [] valores = contenido.split (",", -1); // El -1 permite conservar elementos vacíos al final de la cadena.
+
+        // Un tablero de 2048 de tamaño 4x4 debe contener exactamente 16 valores.
+        if (valores.length != DEFAULT_SIZE * DEFAULT_SIZE) {
+            throw new IllegalArgumentException ("El tablero debe contener exactamente 16 valores.");
+        }
+
+        // Se inicializan los atributos del tablero sin generar fichas aleatorias.
+        this.size = DEFAULT_SIZE;
+        this.grid = new Cell [size] [size];
+        this.score = 0;
+        this.tileStrategy = new RandomTileStrategy ();
+
+        // Se recorren todos los valores recibidos para construir la matriz.
+        for (int i = 0; i < valores.length; i ++) {
+            try {
+                // Se convierte el valor textual a entero, ignorando espacios.
+                int valor = Integer.parseInt (valores [i].trim ());
+
+                // Se crea una celda. El constructor Cell valida que el valor sea 0 o potencia de 2.
+                Cell celda = new Cell (valor);
+
+                // Se convierte el índice en coordenadas de la matriz.
+                int fila = i / size;
+                int columna = i % size;
+
+                // Se coloca la celda en su posición correspondiente.
+                grid [fila] [columna] = celda;
+            } catch (NumberFormatException e) {
+                // Si un elemento no pudo convertirse a entero, se rechaza la representación.
+                throw new IllegalArgumentException ("El tablero contiene un valor que no es entero: " + valores [i], e);
+            }
+        }
+    }
+
+    /**
      * Creates a new board with a specific size and tile generation strategy.
      *
      * @param size the board size (must be > 0)
