@@ -73,6 +73,207 @@ public class BoardTest {
     }
 
     /**
+     * Test para el constructor con una representación textual nula.
+     */
+    @Test
+    public void constructorRepresentacionTextualNulaTest () {
+        // Arrange.
+        String tableroInicial = null;
+
+        // Act.
+        IllegalArgumentException excepcion = assertThrows (IllegalArgumentException.class, () -> {new Board (tableroInicial);});
+
+        // Assert.
+        assertEquals ("El tablero inicial no puede ser nulo.", excepcion.getMessage ());
+    }
+
+    /**
+     * Test para el constructor con una representación textual sin corchete inicial.
+     */
+    @Test
+    public void constructorRepresentacionTextualSinCorcheteInicialTest () {
+        // Arrange.
+        String tableroInicial = "0,0,0,0,4,2,0,0,0,0,0,0,2,2,2,2]";
+
+        // Act.
+        IllegalArgumentException excepcion = assertThrows (IllegalArgumentException.class, () -> {new Board (tableroInicial);});
+
+        // Assert.
+        assertEquals ("El tablero debe estar encerrado entre corchetes.", excepcion.getMessage ());
+    }
+
+    /**
+     * Test para el constructor con una representación textual sin corchete final.
+     */
+    @Test
+    public void constructorRepresentacionTextualSinCorcheteFinalTest () {
+        // Arrange.
+        String tableroInicial = "[0,0,0,0,4,2,0,0,0,0,0,0,2,2,2,2";
+
+        // Act.
+        IllegalArgumentException excepcion = assertThrows (IllegalArgumentException.class, () -> {new Board (tableroInicial);});
+
+        // Assert.
+        assertEquals ("El tablero debe estar encerrado entre corchetes.", excepcion.getMessage ());
+    }
+
+    /**
+     * Test para el constructor con una representación textual con menos de 16 elementos.
+     */
+    @Test
+    public void constructorRepresentacionTextualMenos16ElementosTest () {
+        // Arrange.
+        String tableroInicial = "[0,0,0,0,4,2,0,0,0,0,0,0,2,2,2]";
+
+        // Act.
+        IllegalArgumentException excepcion = assertThrows (IllegalArgumentException.class, () -> {new Board (tableroInicial);});
+
+        // Assert.
+        assertEquals ("El tablero debe contener exactamente 16 valores.", excepcion.getMessage ());
+    }
+
+    /**
+     * Test para el constructor con una representación textual con más de 16 elementos.
+     */
+    @Test
+    public void constructorRepresentacionTextualMas16ElementosTest () {
+        // Arrange.
+        String tableroInicial = "[0,0,0,0,4,2,0,0,0,0,0,0,2,2,2,2,2]";
+
+        // Act.
+        IllegalArgumentException excepcion = assertThrows (IllegalArgumentException.class, () -> {new Board (tableroInicial);});
+
+        // Assert.
+        assertEquals ("El tablero debe contener exactamente 16 valores.", excepcion.getMessage ());
+    }
+
+    /**
+     * Test para el constructor con una representación textual con un valor no numérico.
+     */
+    @Test
+    public void constructorRepresentacionTextualValorNoNumericoTest () {
+        // Arrange.
+        String tableroInicial = "[0,0,0,0,4,2,0,c,0,0,0,0,2,2,2,2]";
+
+        // Act.
+        IllegalArgumentException excepcion = assertThrows (IllegalArgumentException.class, () -> {new Board (tableroInicial);});
+
+        // Assert.
+        assertEquals ("El tablero contiene un valor que no es entero: c", excepcion.getMessage ());
+    }
+
+    /**
+     * Test para el constructor con una representación textual con un elemento vacío entre comas.
+     */
+    @Test
+    public void constructorRepresentacionTextualElementoVacioTest () {
+        // Arrange.
+        String tableroInicial = "[0,0,0,0,4,2,0,,0,0,0,0,2,2,2,2]";
+
+        // Act.
+        IllegalArgumentException excepcion = assertThrows (IllegalArgumentException.class, () -> {new Board (tableroInicial);});
+
+        // Assert.
+        assertEquals ("El tablero contiene un valor que no es entero: ", excepcion.getMessage ());
+    }
+
+    /**
+     * Test para el constructor con una representación textual con un valor no potencia de 2.
+     */
+    @Test
+    public void constructorRepresentacionTextualValorNoPotenciaTest () {
+        // Arrange.
+        String tableroInicial = "[0,0,0,0,4,2,0,3,0,0,0,0,2,2,2,2]";
+
+        // Act.
+        IllegalArgumentException excepcion = assertThrows (IllegalArgumentException.class, () -> {new Board (tableroInicial);});
+
+        // Assert.
+        assertEquals ("El valor de la celda debe ser una potencia de dos: 3", excepcion.getMessage ());
+    }
+
+    /**
+     * Test para el constructor con una representación textual con un valor negativo.
+     */
+    @Test
+    public void constructorRepresentacionTextualValorNegativoTest () {
+        // Arrange.
+        String tableroInicial = "[0,0,0,0,4,2,0,-1,0,0,0,0,2,2,2,2]";
+
+        // Act.
+        IllegalArgumentException excepcion = assertThrows (IllegalArgumentException.class, () -> {new Board (tableroInicial);});
+
+        // Assert.
+        assertEquals ("Cell value cannot be negative: -1", excepcion.getMessage ());
+    }
+
+    /**
+     * Test para el constructor con una representación textual válida.
+     */
+    @Test
+    public void constructorRepresentacionTextualValidaTest () {
+        // Arrange.
+        String tableroInicial = "[0,0,0,0,4,2,0,0,0,0,0,0,2,2,2,2]";
+
+        // Act.
+        Board tablero = new Board (tableroInicial);
+
+        // Assert.
+        assertEquals (4, tablero.getSize ());
+        assertEquals (0, tablero.getScore ());
+        assertEquals (0, tablero.getCell (0, 0).getValue ());
+        assertEquals (0, tablero.getCell (0, 1).getValue ());
+        assertEquals (0, tablero.getCell (0, 2).getValue ());
+        assertEquals (0, tablero.getCell (0, 3).getValue ());
+        assertEquals (4, tablero.getCell (1, 0).getValue ());
+        assertEquals (2, tablero.getCell (1, 1).getValue ());
+        assertEquals (0, tablero.getCell (1, 2).getValue ());
+        assertEquals (0, tablero.getCell (1, 3).getValue ());
+        assertEquals (0, tablero.getCell (2, 0).getValue ());
+        assertEquals (0, tablero.getCell (2, 1).getValue ());
+        assertEquals (0, tablero.getCell (2, 2).getValue ());
+        assertEquals (0, tablero.getCell (2, 3).getValue ());
+        assertEquals (2, tablero.getCell (3, 0).getValue ());
+        assertEquals (2, tablero.getCell (3, 1).getValue ());
+        assertEquals (2, tablero.getCell (3, 2).getValue ());
+        assertEquals (2, tablero.getCell (3, 3).getValue ());
+        assertTrue (tablero.repOk ());
+    }
+
+    /**
+     * Test para el constructor con una representación textual válida con espacios.
+     */
+    @Test
+    public void constructorRepresentacionTextualValidaConEspaciosTest () {
+        // Arrange.
+        String tableroInicial = " [ 0, 0, 0, 0, 4, 2, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2 ] ";
+
+        // Act.
+        Board tablero = new Board (tableroInicial);
+
+        // Assert.
+        assertEquals (4, tablero.getSize ());
+        assertEquals (0, tablero.getScore ());
+        assertEquals (0, tablero.getCell (0, 0).getValue ());
+        assertEquals (0, tablero.getCell (0, 1).getValue ());
+        assertEquals (0, tablero.getCell (0, 2).getValue ());
+        assertEquals (0, tablero.getCell (0, 3).getValue ());
+        assertEquals (4, tablero.getCell (1, 0).getValue ());
+        assertEquals (2, tablero.getCell (1, 1).getValue ());
+        assertEquals (0, tablero.getCell (1, 2).getValue ());
+        assertEquals (0, tablero.getCell (1, 3).getValue ());
+        assertEquals (0, tablero.getCell (2, 0).getValue ());
+        assertEquals (0, tablero.getCell (2, 1).getValue ());
+        assertEquals (0, tablero.getCell (2, 2).getValue ());
+        assertEquals (0, tablero.getCell (2, 3).getValue ());
+        assertEquals (2, tablero.getCell (3, 0).getValue ());
+        assertEquals (2, tablero.getCell (3, 1).getValue ());
+        assertEquals (2, tablero.getCell (3, 2).getValue ());
+        assertEquals (2, tablero.getCell (3, 3).getValue ());
+        assertTrue (tablero.repOk ());
+    }
+
+    /**
      * Test para el constructor de la clase Board con una estrategia nula.
      */
     @Test
