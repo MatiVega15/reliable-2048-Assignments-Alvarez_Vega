@@ -1,0 +1,14 @@
+=============== REPORTE DE GRAMMAR-BASED FUZZING ===============
+
+Total de pruebas: 10000
+PASS: 10000
+FAIL: 0
+UNRESOLVED: 0
+
+Tiempo total: 1567.28 segundos.
+Velocidad: 6.38 pruebas/segundo.
+
+Conclusión:
+Todas las pruebas fueron superadas. No se detectaron fallos.
+
+================================================================
