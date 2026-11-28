@@ -1601,3 +1601,165 @@ Por otro lado, **Daikon demostró ser la herramienta complementaria de mayor val
 En este sentido, Daikon brinda excelentes invariantes principalmente para **pre y post condiciones de métodos**, los cuales pueden ser agregados como aserciones dentro del código de implementación, activadas para detectar errores durante el desarrollo y desactivadas en producción. De esta manera, complementan el trabajo del `repOk ()` manual que no debería ser delegado a Daikon, pero sí podría estar inspirado en los resultados iniciales que esta herramienta arroje.
 
 En conclusión, **el ecosistema de testing ideal para un proyecto como 2048 resultó ser un diseño híbrido y escalonado**. La base innegociable debe ser siempre el **conocimiento humano**, expresado a través de pruebas manuales guiadas y aserciones estructurales fuertes (`repOk ()`). Sobre esta base sólida, herramientas exploratorias como **Randoop, EvoSuite y el Fuzzing** actúan como una línea de defensa vital y automatizada para estresar el sistema, maximizar la cobertura y descubrir casos límite imprevistos. Finalmente, **Daikon** corona el proceso siendo un auditor analítico excepcional, capaz de inferir reglas transicionales y algebraicas ocultas que perfeccionan el diseño sin intentar reemplazar, sino potenciar, la lógica dictada por el desarrollador.
+
+---
+
+# **Assignment 5 (Grammar & Mutation Fuzzing and LLM-based Oracle Refinement)**
+
+Este apartado detalla la quinta etapa del trabajo práctico, enfocada en la aplicación de técnicas de **Grammar-Based Fuzzing**, **Mutator-Based Fuzzing** y **refinamiento de oráculos mediante LLMs**.
+
+El objetivo de esta etapa es **ampliar las estrategias de testing automatizado** utilizadas anteriormente, incorporando mecanismos para generar tanto entradas válidas como inválidas, y herramientas que permitan evaluar y mejorar la calidad de las aserciones utilizadas como oráculos durante las pruebas.
+
+El trabajo se desarrolló siguiendo los **dos ejercicios** propuestos en la consigna:
+
+1. **Fuzzing basado en gramáticas y mutaciones**: desarrollo de una funcionalidad que permita inicializar el tablero 2048 a partir de una representación textual, implementación de un generador de tableros válidos mediante una gramática y desarrollo de un mutador capaz de producir tableros inválidos a partir de las entradas generadas. Se construyeron arneses para automatizar las pruebas y evaluar el comportamiento de la implementación frente a ambos tipos de entradas.
+2. **Refinamiento de oráculos utilizando LLMs**: implementación de una versión simplificada de la herramienta OASIs, capaz de consultar un modelo de lenguaje para obtener feedback sobre aserciones. El enfoque contempla la generación de casos de prueba que permitan identificar aserciones demasiado fuertes (falsos positivos) y la generación de mutantes que permitan detectar aserciones demasiado débiles (falsos negativos). Asimismo, se desarrollaron casos de estudio para evaluar la utilidad de la herramienta y analizar los resultados obtenidos.
+
+A lo largo de esta etapa se implementaron **herramientas para automatizar** la generación de entradas, ejecutar las pruebas, analizar resultados y obtener feedback que permita mejorar las estrategias de testing. Finalmente, se documentaron los experimentos realizados, los errores detectados y las conclusiones obtenidas a partir de la aplicación de cada técnica.
+
+## **Ejercicio 1.a: Fuzzing basado en gramáticas para la inicialización del tablero**
+
+En este ejercicio se implementó una técnica de testing automatizado conocida como **Grammar-Based Fuzzing**, cuyo objetivo es generar una gran cantidad de entradas de prueba a partir de una gramática definida previamente y utilizarlas para evaluar el comportamiento de una implementación.
+
+En particular, se buscó probar el **constructor `Board (String)` del juego 2048**, encargado de **inicializar un tablero a partir de una representación textual**. El propósito fue verificar que el constructor pudiera procesar correctamente diferentes **configuraciones válidas** de tableros, respetando los invariantes de representación de la clase `Board`.
+
+A diferencia de un enfoque de fuzzing completamente aleatorio, en este caso se definió una **gramática** que restringe las entradas generadas a representaciones estructuralmente válidas de un tablero. Esto permite concentrar las pruebas en estados que cumplen con las condiciones esperadas por el constructor, evitando generar entradas arbitrarias que sean rechazadas inmediatamente por errores de formato.
+
+Para llevar a cabo el experimento, se desarrollaron distintos **componentes en Python y Java**, encargados de generar las entradas, ejecutar las pruebas, verificar el comportamiento del constructor y registrar los resultados obtenidos.
+
+### **Definición de la gramática**
+
+Una vez incorporado y testeado el nuevo constructor `Board (String)` en la clase [`Board.java`](src/main/java/ar/edu/unrc/game2048/Board.java) para construir tableros desde una representación textual, el primer paso consistió en **definir una gramática que permitiera representar los tableros válidos del juego 2048**.
+
+Debido a que en el constructor se tomó la decisión de generar **tableros con tamaño por defecto (4x4)**, la gramática debía generar exactamente **cuatro filas**, cada una compuesta por **cuatro celdas**. Además, cada celda podía contener el **valor `0`**, que representa una celda vacía, o una **potencia de `2`** que representa el valor de una ficha.
+
+Para esto, se implementó el **archivo [`grammar.py`](Grammar-Based-Fuzzing/grammar.py)**, en el cual se definieron las reglas de producción correspondientes a la estructura del tablero, sus filas y sus celdas.
+
+La **gramática** utilizada fue la siguiente:
+
+```text
+<tablero> -> [<fila>,<fila>,<fila>,<fila>]
+
+<fila> -> <celda>,<celda>,<celda>,<celda>
+
+<celda> -> 0 | 2 | 4 | 8 | 16 | 32 | 64 | 128 | ... | 1073741824
+```
+
+La **regla `<tablero>`** define la estructura general de la entrada, estableciendo que debe contener cuatro filas encerradas entre corchetes.
+
+La **regla `<fila>`** determina que cada fila está compuesta por cuatro celdas separadas por comas.
+
+Finalmente, la **regla `<celda>`** establece el conjunto de valores posibles para cada posición del tablero. Se incluye el valor `0` y las distintas potencias de `2` representables mediante un entero positivo en Java.
+
+Esta gramática permite representar tableros planos de 16 valores como, **por ejemplo**:
+
+```text
+[2,4,8,2048,0,0,8192,256,32768,32768,2,16,32,1024,2048,2]
+```
+
+La utilización de esta gramática permite que el proceso de fuzzing explore diferentes estados posibles del tablero **sin necesidad de construir manualmente cada caso de prueba**.
+
+### **Implementación del generador de entradas**
+
+Una vez definida la gramática, se implementó el **generador** encargado de producir las entradas de prueba.
+
+Este componente se encuentra en el **archivo [`grammar_fuzzer.py`](Grammar-Based-Fuzzing/grammar_fuzzer.py)** y utiliza la gramática definida anteriormente para expandir los símbolos no terminales hasta obtener una representación completa del tablero.
+
+El generador **selecciona aleatoriamente** entre las alternativas disponibles para cada símbolo de la gramática. De esta manera, cada ejecución puede producir una configuración diferente, permitiendo explorar una amplia variedad de estados posibles.
+
+El proceso de generación comienza con el **símbolo inicial `<tablero>`**. A partir de este, se expanden las reglas correspondientes a las filas y posteriormente a las celdas, hasta obtener una cadena que contiene únicamente valores concretos y los delimitadores de la representación.
+
+El **resultado final** es una entrada que puede ser utilizada directamente por el constructor `Board (String)`.
+
+Esta estrategia permite **automatizar la creación de casos de prueba** y evita la necesidad de definir manualmente una gran cantidad de configuraciones diferentes.
+
+Además, al utilizar una gramática que restringe los valores generados, **se garantiza que las entradas producidas tengan la estructura esperada y que los valores de las celdas sean válidos** según las reglas establecidas para el juego.
+
+### **Implementación del runner y del harness de pruebas**
+
+Para ejecutar las entradas generadas y verificar el comportamiento de la implementación, se desarrollaron **dos componentes complementarios**: un runner en Python y un harness de pruebas en Java.
+
+#### **- Runner**
+
+El runner se implementó en el **archivo [`runner.py`](Grammar-Based-Fuzzing/runner.py)**.
+
+Su responsabilidad consiste en **ejecutar el programa Java encargado de realizar las verificaciones sobre el tablero, enviarle la entrada generada y analizar el resultado de la ejecución**.
+
+Para eso, **se utiliza `subprocess` de Python**, que permite ejecutar un proceso externo, en este caso la aplicación Java encargada de realizar las verificaciones sobre el tablero. El runner envía la representación textual generada a través de la entrada estándar del proceso, captura la salida producida y analiza el resultado de la ejecución.
+
+Además, se estableció un **tiempo máximo de ejecución** para evitar que una prueba quede bloqueada indefinidamente. En función del resultado obtenido, cada ejecución se clasifica en una de las siguientes **categorías**:
+
+- **`PASS`**: la ejecución finalizó correctamente y las verificaciones realizadas fueron satisfactorias.
+- **`FAIL`**: se detectó un error durante la ejecución o alguna de las verificaciones no se cumplió.
+- **`UNRESOLVED`**: no fue posible determinar correctamente el resultado de la prueba, por ejemplo, debido a un timeout o a un problema durante la ejecución del proceso.
+
+De esta manera, el runner permite **automatizar la ejecución de cada caso de prueba** y obtener **información sobre el comportamiento de la implementación** sin necesidad de interactuar manualmente con el programa Java.
+
+#### **- Harness de pruebas**
+
+El harness se implementó en la **clase [`BoardTestRunner.java`](src/main/java/ar/edu/unrc/game2048/BoardTestRunner.java)**.
+
+Este componente es **responsable** de recibir la representación textual del tablero, construir una instancia de `Board` utilizando el nuevo constructor y realizar las verificaciones necesarias sobre el estado inicial obtenido.
+
+En particular, se **verifica** que:
+
+- El tablero tenga el **tamaño esperado**, correspondiente al tamaño por defecto de 4x4.
+- Cada celda del tablero contenga el **valor especificado en la entrada** recibida.
+- El **puntaje inicial** del tablero sea igual a cero.
+- El tablero mantenga sus **invariantes de representación**, verificando que su estado sea válido.
+
+El `BoardTestRunner` funciona como un **punto de entrada específico para las pruebas automatizadas**. Esto permite ejecutar las verificaciones sin iniciar el juego mediante la interfaz de consola habitual y facilita la integración entre el generador de entradas implementado en Python y la lógica del juego desarrollada en Java.
+
+En conjunto, el runner y el harness permiten **separar las responsabilidades del proceso de testing**: Python se encarga de generar las entradas, ejecutar los casos y registrar los resultados, mientras que Java se encarga de construir el tablero y verificar que su estado sea correcto.
+
+### **Implementación de la automatización del proceso de fuzzing**
+
+Para automatizar el experimento completo, se desarrolló el **archivo [`grammar_fuzzing.py`](Grammar-Based-Fuzzing/grammar_fuzzing.py)**, encargado de coordinar los distintos componentes implementados.
+
+El proceso comienza generando una representación textual del tablero mediante el **generador basado en gramáticas**. Posteriormente, esa entrada es enviada al **runner**, que ejecuta el **harness** Java y devuelve el resultado correspondiente.
+
+Este procedimiento se **repite** una cantidad determinada de veces, permitiendo ejecutar un gran número de casos de prueba de manera automática.
+
+Para el experimento se estableció un total de **10.000 ejecuciones**. Durante el proceso, se muestra información periódica sobre el avance del fuzzing, permitiendo monitorear la cantidad de pruebas ejecutadas.
+
+Además, se registran los **resultados obtenidos** y se generan archivos para almacenar la información del experimento. Entre ellos se encuentran:
+
+- **`generated_boards.txt`**: contiene las entradas generadas durante el fuzzing.
+- **`fuzzing_results.txt`**: contiene los resultados de las ejecuciones realizadas.
+- **`failures.txt`**: almacena los casos que fueron clasificados como fallos.
+- **`unresolved.txt`**: almacena los casos cuyo resultado no pudo determinarse.
+
+Estos archivos permiten conservar **evidencia de la ejecución** y facilitan el análisis posterior de los resultados obtenidos.
+
+### **Ejecución del experimento**
+
+Una vez implementados e integrados todos los componentes, se ejecutó el proceso de **Grammar-Based Fuzzing sobre el constructor `Board (String)`**.
+
+El experimento consistió en **generar 10.000 representaciones válidas de tableros de 4x4**, utilizando la gramática definida anteriormente. Cada entrada fue procesada por el harness de pruebas, verificando que el tablero construido coincidiera con la configuración recibida y mantuviera sus invariantes.
+
+Los **resultados** obtenidos fueron los siguientes:
+
+| ***Resultado*** | ***Cantidad*** |
+|---|---:|
+| Total de pruebas | 10.000 |
+| PASS | 10.000 |
+| FAIL | 0 |
+| UNRESOLVED | 0 |
+
+El **tiempo total de ejecución** fue de 1567.28 segundos, equivalente aproximadamente a 26 minutos y 7 segundos. Esto representa una **velocidad promedio** de 6,38 pruebas por segundo.
+
+### **Análisis de resultados**
+
+Los resultados obtenidos muestran que **las 10.000 entradas generadas fueron procesadas correctamente por el constructor `Board (String)`**, sin que se detectaran fallos ni ejecuciones cuyo resultado fuera indeterminado.
+
+En todos los casos, **el tablero construido mantuvo el tamaño esperado, sus celdas conservaron los valores especificados en la entrada, el puntaje inicial fue igual a cero y se cumplieron los invariantes de representación**.
+
+No se encontraron errores durante este experimento. Sin embargo, esto no implica que la implementación sea necesariamente correcta para todas las entradas posibles, sino que **no se detectaron problemas dentro del conjunto de configuraciones válidas generado por la gramática y las verificaciones realizadas**.
+
+### **Conclusión**
+
+La implementación de Grammar-Based Fuzzing permitió **automatizar la generación y ejecución** de una gran cantidad de casos de prueba para evaluar el constructor `Board (String)`.
+
+La utilización de una gramática permitió generar **configuraciones válidas del tablero de manera sistemática**, mientras que la integración entre el generador Python, el runner y el harness Java facilitó la **ejecución y verificación automática de cada caso**.
+
+A partir de las 10.000 pruebas realizadas, no se detectaron errores en la inicialización de tableros válidos. **El experimento permitió comprobar el comportamiento del constructor frente a una amplia variedad de configuraciones** y establecer una base para el siguiente ejercicio, en el cual se utilizarán mutaciones sobre las entradas generadas para producir representaciones inválidas y evaluar el rechazo de las mismas.
