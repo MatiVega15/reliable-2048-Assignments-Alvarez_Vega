@@ -1,0 +1,14 @@
+=============== REPORTE DE MUTATION-BASED FUZZING ===============
+
+Total de pruebas: 10000
+PASS: 10000
+FAIL: 0
+UNRESOLVED: 0
+
+Tiempo total: 1529.64 segundos.
+Velocidad: 6.54 pruebas/segundo.
+
+Conclusión:
+Todas las pruebas fueron superadas. No se detectaron fallos.
+
+=================================================================
