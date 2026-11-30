@@ -1763,3 +1763,234 @@ La implementación de Grammar-Based Fuzzing permitió **automatizar la generaci�
 La utilización de una gramática permitió generar **configuraciones válidas del tablero de manera sistemática**, mientras que la integración entre el generador Python, el runner y el harness Java facilitó la **ejecución y verificación automática de cada caso**.
 
 A partir de las 10.000 pruebas realizadas, no se detectaron errores en la inicialización de tableros válidos. **El experimento permitió comprobar el comportamiento del constructor frente a una amplia variedad de configuraciones** y establecer una base para el siguiente ejercicio, en el cual se utilizarán mutaciones sobre las entradas generadas para producir representaciones inválidas y evaluar el rechazo de las mismas.
+
+## **Ejercicio 1.b: Fuzzing basado en mutaciones para la inicialización del tablero**
+
+En este ejercicio se implementó una técnica de testing automatizado conocida como **Mutation-Based Fuzzing**, cuyo objetivo consiste en generar entradas de prueba a partir de casos previamente existentes, aplicando modificaciones sobre las mismas para explorar comportamientos que no necesariamente se encuentran cubiertos por las entradas originales.
+
+En particular, se buscó evaluar el comportamiento del **constructor `Board (String)`** de la clase [`Board.java`](src/main/java/ar/edu/unrc/game2048/Board.java) frente a **representaciones textuales inválidas de tableros**, verificando que la implementación rechazara correctamente las entradas que no cumplen con las condiciones establecidas para inicializar un tablero.
+
+A diferencia del ejercicio anterior, en el cual se utilizó una gramática para generar exclusivamente configuraciones válidas, en este caso **se partió de los tableros generados mediante Grammar-Based Fuzzing y se aplicaron mutaciones sobre sus representaciones textuales**. De esta manera, se utilizaron las entradas válidas previamente generadas como punto de partida para producir entradas potencialmente inválidas.
+
+El objetivo principal del experimento fue comprobar que el **constructor `Board (String)`** no aceptara representaciones que contuvieran errores de formato, valores de celdas inválidos o estructuras que no respetaran las condiciones necesarias para construir un tablero.
+
+Para llevar a cabo este experimento, se desarrollaron distintos **componentes en Python y Java**, encargados de generar las mutaciones, validar las entradas obtenidas, ejecutar las pruebas sobre la implementación y registrar los resultados.
+
+### **Implementación del mutador de entradas**
+
+El primer componente desarrollado fue el **mutador de entradas**, implementado en el **archivo [`mutator.py`](Mutation-Based-Fuzzing/mutator.py)**.
+
+Este componente es responsable de tomar una representación textual válida de un tablero y generar una nueva entrada mediante la aplicación de una **modificación aleatoria sobre sus caracteres**.
+
+Para obtener las entradas iniciales, **se reutilizaron los tableros generados durante el ejercicio 1a**, almacenados en el archivo `Grammar-Based-Fuzzing/results/generated_boards.txt`. De esta manera, se aprovechó el conjunto de entradas válidas previamente generado, evitando tener que desarrollar un nuevo mecanismo para construir las semillas del experimento.
+
+El archivo `mutator.py` implementa las siguientes **funcionalidades**:
+
+- **`cargar_tableros ()`**: se encarga de leer el archivo de tableros generados durante Grammar-Based Fuzzing y recuperar las representaciones válidas utilizadas como semillas. Para esto, se identifican las entradas almacenadas en el archivo de resultados mediante el formato utilizado para registrar las pruebas generadas anteriormente.
+
+- **`insertar_caracter ()`**: selecciona aleatoriamente una posición de la cadena e inserta un nuevo carácter. La inserción puede realizarse en cualquier posición de la representación, incluyendo los delimitadores, los separadores y los valores de las celdas.
+
+- **`eliminar_caracter ()`**: selecciona aleatoriamente una posición de la cadena y elimina el carácter correspondiente. Esta operación permite alterar la estructura de la representación original, por ejemplo, eliminando un delimitador, un separador o parte de un valor.
+
+- **`sustituir_caracter ()`**: selecciona aleatoriamente una posición de la cadena y reemplaza el carácter existente por otro diferente. El nuevo carácter se selecciona de manera que no coincida con el carácter original, garantizando que la operación produzca una modificación efectiva sobre la entrada.
+
+- **`mutar_tablero ()`**: permite aplicar una de las operaciones de mutación disponibles sobre una representación textual del tablero. La operación a utilizar se selecciona aleatoriamente entre las alternativas implementadas.
+
+- **`generar_mutacion ()`**: coordina el proceso de generación de una mutación, seleccionando una entrada original y aplicando sobre ella una de las operaciones disponibles para obtener una nueva representación.
+
+Las **operaciones de mutación** implementadas son las siguientes:
+
+| ***Operación*** | ***Descripción*** |
+|---|---|
+| **Inserción** | Agrega un carácter aleatorio en una posición de la cadena. |
+| **Eliminación** | Elimina un carácter de una posición aleatoria. |
+| **Sustitución** | Reemplaza un carácter por otro diferente. |
+
+Para la **selección de caracteres** se definió un conjunto que contiene letras mayúsculas, letras minúsculas, dígitos, los caracteres `-`, `+` y `.`, y los delimitadores y separadores `,`, `[` y `]`.
+
+Esta decisión permite generar **diferentes tipos de alteraciones** sobre las entradas originales. Por ejemplo, las mutaciones pueden modificar la cantidad de elementos de la representación, alterar los delimitadores, introducir caracteres no numéricos en los valores de las celdas o modificar los números existentes.
+
+La selección de las tres operaciones de mutación se realiza con **igual probabilidad**, de manera que ninguna de ellas tenga una mayor prioridad durante la generación de entradas. Esto permite distribuir las pruebas entre diferentes tipos de modificaciones y explorar distintas formas de invalidar una representación textual.
+
+El mutador trabaja exclusivamente sobre **cadenas de caracteres**, sin necesidad de conocer la estructura interna del tablero ni de modificar directamente los objetos de la clase `Board`. Esta decisión permite mantener el mecanismo de generación de entradas independiente de la implementación Java que posteriormente será evaluada.
+
+Además, al partir de entradas válidas, cada mutación permite estudiar el efecto de una **modificación puntual** sobre una representación que originalmente cumplía con las condiciones necesarias para construir un tablero.
+
+### **Implementación del validador de entradas mutadas**
+
+Debido a que las operaciones de mutación no garantizan que la entrada resultante sea inválida, se desarrolló un componente adicional encargado de **verificar las representaciones obtenidas antes de ejecutarlas sobre la implementación Java**.
+
+Este componente se encuentra en el **archivo [`validator.py`](Mutation-Based-Fuzzing/validator.py)** y tiene como objetivo determinar si una cadena representa un tablero válido según las condiciones establecidas para el constructor `Board (String)`.
+
+La implementación del validador permite **identificar y descartar las mutaciones que, a pesar de haber sido modificadas, continúan representando un tablero válido**. De esta manera, el experimento se concentra en entradas que efectivamente deberían ser rechazadas por el constructor.
+
+El archivo `validator.py` implementa las siguientes **funcionalidades**:
+
+- **`es_entero_valido ()`**: verifica que una cadena represente un número entero válido dentro del rango admitido por el tipo `int` de Java. Se contempla el formato de números enteros con signo, así como los límites correspondientes al tipo de dato.
+
+- **`es_potencia_de_dos ()`**: determina si un valor positivo corresponde a una potencia de dos, condición necesaria para que pueda representar el valor de una ficha del juego 2048.
+
+- **`es_valor_celda_valido ()`**: verifica que el valor de una celda sea válido. Se acepta el valor `0`, que representa una celda vacía, o un entero positivo que sea una potencia de dos.
+
+- **`es_tablero_valido ()`**: realiza la validación completa de la representación textual del tablero, verificando su estructura, cantidad de elementos y validez de los valores correspondientes a las celdas.
+
+Para que una representación sea considerada **válida**, debe cumplir con las siguientes condiciones:
+
+- Debe **comenzar** con `[` y **finalizar** con `]`.
+- Debe contener exactamente **16 valores**, correspondientes a las 16 celdas de un tablero de tamaño 4x4.
+- Los valores deben estar separados por **comas**.
+- Cada valor debe poder interpretarse como un **entero válido** dentro del rango admitido por Java.
+- Cada celda debe contener el **valor `0` o una potencia de dos positiva**.
+
+El validador contempla tanto **errores estructurales** como **errores en los valores individuales** de las celdas. Por ejemplo, puede detectar representaciones con delimitadores incorrectos, cantidades de valores diferentes a las esperadas, caracteres no numéricos, números fuera del rango permitido o valores que no correspondan a potencias de dos.
+
+La implementación de este componente permite **separar la generación de mutaciones de la validación de las entradas**. El mutador se encarga de producir modificaciones aleatorias, mientras que el validador determina si esas modificaciones generan una entrada que efectivamente se encuentra fuera del conjunto de representaciones válidas.
+
+Esta separación también permite evitar que el experimento **desperdicie ejecuciones** sobre entradas que, aunque hayan sido modificadas, continúan siendo válidas y no corresponden al objetivo de este ejercicio.
+
+### **Implementación del runner y del harness de pruebas**
+
+Al igual que en el ejercicio anterior, se desarrollaron dos **componentes complementarios** para ejecutar las entradas generadas y verificar el comportamiento de la implementación: un runner en Python y un harness de pruebas en Java.
+
+#### **- Runner**
+
+El runner se implementó en el **archivo [`runner.py`](Mutation-Based-Fuzzing/runner.py)**.
+
+Su **responsabilidad** consiste en ejecutar el programa Java encargado de verificar el comportamiento del constructor `Board (String)`, enviarle la entrada mutada y analizar el resultado de la ejecución.
+
+Para esto, se utiliza **`subprocess` de Python**, que permite ejecutar un proceso externo, enviar la representación textual del tablero a través de la entrada estándar y capturar tanto la salida estándar como la salida de error del programa.
+
+El runner ejecuta la **clase `BoardMutationTestRunner`** utilizando el comando `java`, habilitando las aserciones mediante la opción `-ea` y especificando el classpath correspondiente a las clases compiladas del proyecto.
+
+Además, se establece un **tiempo máximo de ejecución** para cada prueba, de manera que una entrada que provoque una ejecución bloqueada no impida continuar con el resto del experimento.
+
+En función del resultado obtenido, cada ejecución se clasifica en una de las siguientes **categorías**:
+
+- **`PASS`**: la ejecución finalizó correctamente y el harness confirmó que el constructor rechazó la entrada inválida.
+- **`FAIL`**: el harness detectó que el constructor aceptó una entrada inválida, por lo que se considera que no se cumplió el comportamiento esperado.
+- **`UNRESOLVED`**: no fue posible determinar correctamente el resultado de la prueba, por ejemplo, debido a un timeout, un problema al ejecutar el proceso o una salida inesperada.
+
+El runner analiza tanto el código de retorno del proceso como la salida producida por el harness. De esta manera, no se considera suficiente que el programa Java finalice sin errores, sino que también **debe haber producido el resultado esperado para que la prueba sea clasificada como satisfactoria**.
+
+Esta decisión permite distinguir entre una ejecución técnicamente exitosa y una prueba que realmente **verificó el comportamiento esperado** de la implementación.
+
+#### **- Harness de pruebas**
+
+El harness de pruebas se implementó en la **clase [`BoardMutationTestRunner.java`](src/main/java/ar/edu/unrc/game2048/BoardMutationTestRunner.java)**.
+
+Este componente es **responsable** de recibir una representación textual del tablero, intentar construir una instancia de `Board` utilizando el constructor `Board (String)` y determinar si la entrada fue correctamente rechazada.
+
+A diferencia del harness utilizado en Grammar-Based Fuzzing, en este caso no se busca verificar que el tablero construido coincida con una configuración válida, sino **comprobar que el constructor no acepte representaciones inválidas**.
+
+Para esto, se estableció el siguiente **comportamiento**:
+
+- Si el constructor `Board (String)` lanza una excepción `IllegalArgumentException`, el harness considera que la entrada fue correctamente rechazada y **devuelve `PASS`**.
+- Si el constructor logra construir el tablero sin lanzar la excepción esperada, el harness **devuelve `FAIL`**, indicando que se aceptó una entrada inválida.
+- Si ocurre una excepción diferente a la esperada, el resultado se clasifica como **`UNRESOLVED`**, ya que no se puede determinar que el rechazo haya ocurrido por el mecanismo de validación esperado.
+
+El harness utiliza la **entrada recibida a través de `System.in`**, lo que permite que el runner de Python envíe directamente cada representación mutada sin necesidad de modificar el código Java ni generar archivos temporales para cada prueba.
+
+Esta implementación permite evaluar específicamente el comportamiento del constructor frente a **entradas inválidas** y evita iniciar el juego mediante la interfaz de consola habitual.
+
+En conjunto, el runner y el harness permiten **separar las responsabilidades del proceso de testing**: Python se encarga de ejecutar las pruebas y analizar sus resultados, mientras que Java se encarga de evaluar el comportamiento del constructor frente a cada entrada recibida.
+
+### **Implementación de la automatización del proceso de fuzzing**
+
+Para automatizar el experimento completo, se desarrolló el **archivo [`mutation_fuzzing.py`](Mutation-Based-Fuzzing/mutation_fuzzing.py)**, encargado de coordinar los distintos componentes implementados.
+
+Este componente **centraliza** el proceso de generación de entradas, validación, ejecución de las pruebas y almacenamiento de los resultados obtenidos.
+
+La implementación se organizó mediante la **clase `MutationFuzzing`**, que encapsula la lógica necesaria para ejecutar el experimento y mantener la información correspondiente a las pruebas realizadas.
+
+El proceso comienza cargando las **semillas originales** mediante `cargar_tableros ()`, utilizando las representaciones válidas generadas durante Grammar-Based Fuzzing.
+
+Posteriormente, se generan las **mutaciones** utilizando las funcionalidades implementadas en `mutator.py`. Cada entrada mutada es evaluada mediante el **validador** antes de ser incorporada al conjunto de pruebas.
+
+Debido a que una mutación puede producir una entrada que siga siendo válida, se estableció un mecanismo de generación que **descarta las mutaciones válidas y continúa intentando generar una entrada inválida** a partir de las semillas disponibles.
+
+Para evitar que el proceso de generación quede bloqueado indefinidamente en caso de que no se consiga obtener una mutación inválida, se definió un **límite de 100 intentos por mutación**. De esta manera, se establece una cantidad máxima de intentos para obtener cada caso de prueba y se evita que el proceso quede atrapado en un ciclo de generación.
+
+Una vez obtenida una mutación inválida, **se registra la representación original, la representación mutada y el tipo de operación aplicada**. Posteriormente, la entrada se envía al runner para ejecutar el harness Java y determinar el resultado de la prueba. El proceso se repite hasta completar la cantidad de pruebas establecida para el experimento.
+
+Durante la ejecución, se mantiene **información sobre los resultados obtenidos**, incluyendo la cantidad de pruebas clasificadas como `PASS`, `FAIL` y `UNRESOLVED`, así como la cantidad de mutaciones generadas mediante cada operación.
+
+Además, se registra el **tiempo total de ejecución** y se calcula la **velocidad promedio de procesamiento**, expresada en pruebas por segundo. También se muestra información periódica sobre el avance del proceso, permitiendo monitorear la ejecución sin necesidad de esperar hasta su finalización.
+
+### **Registro de resultados**
+
+Para conservar la información obtenida durante el experimento, se implementó un **mecanismo de registro** que genera distintos archivos dentro del directorio `Mutation-Based-Fuzzing/results/`.
+
+Entre ellos se encuentran:
+
+- **`mutated_boards.txt`**: contiene las representaciones de los tableros mutados generados durante el experimento.
+- **`mutation_results.txt`**: registra información sobre las mutaciones realizadas, incluyendo la entrada original, la entrada mutada y el operador utilizado.
+- **`results.txt`**: contiene los resultados individuales de las ejecuciones, incluyendo el número de prueba, su clasificación, el tipo de mutación aplicada y la entrada utilizada.
+- **`failures.txt`**: almacena las pruebas clasificadas como `FAIL`, permitiendo identificar las entradas que fueron aceptadas incorrectamente por el constructor.
+- **`unresolved.txt`**: almacena las pruebas cuyo resultado no pudo determinarse correctamente.
+- **`fuzzing_results.txt`**: contiene el reporte general del experimento, incluyendo la cantidad total de pruebas ejecutadas, los resultados obtenidos, la distribución de operadores, el tiempo de ejecución y la velocidad promedio.
+
+Estos archivos permiten conservar **evidencia** de las entradas generadas y de los resultados de cada ejecución, facilitando la reproducibilidad del experimento y el análisis posterior de los casos que eventualmente presenten problemas.
+
+Además, el registro de la entrada original y de la mutación aplicada permite identificar qué **modificación** produjo un determinado resultado, lo cual resulta útil para analizar los fallos detectados y comprender las condiciones bajo las cuales se produjo el comportamiento inesperado.
+
+### **Ejecución del experimento**
+
+Una vez implementados e integrados todos los componentes, se ejecutó el experimento con un total de **10.000 pruebas**, con el objetivo de generar un alto volumen de entradas inválidas y obtener resultados representativos del comportamiento de la implementación.
+
+Para esta ejecución se utilizaron los **10.000 tableros válidos generados durante Grammar-Based Fuzzing como semillas**. A partir de ellos, se generaron **10.000 mutaciones inválidas**, verificando previamente cada entrada mediante el validador implementado en `validator.py`.
+
+Los **resultados** definitivos de esta ejecución fueron los siguientes:
+
+| Resultado | Cantidad |
+|---|---:|
+| Total de pruebas | 10.000 |
+| PASS | 10.000 |
+| FAIL | 0 |
+| UNRESOLVED | 0 |
+
+La distribución de las **operaciones de mutación** fue:
+
+| Operador | Cantidad | Porcentaje |
+|---|---:|---:|
+| Inserción | 3.376 | 33,76 % |
+| Eliminación | 3.253 | 32,53 % |
+| Sustitución | 3.371 | 33,71 % |
+| Total | 10.000 | 100 % |
+
+El **tiempo total de ejecución** fue de 1.529,64 segundos, equivalente aproximadamente a 25 minutos y 30 segundos. Esto representa una **velocidad promedio** de 6,54 pruebas por segundo.
+
+Durante la ejecución se mostró periódicamente el **progreso del experimento**, informando la cantidad de pruebas ejecutadas cada 1.000 casos, hasta completar las 10.000 pruebas solicitadas.
+
+Al finalizar, se generaron los archivos correspondientes al registro de las mutaciones, los resultados individuales de las ejecuciones y el resumen general del experimento. **No se encontraron fallos ni ejecuciones sin resolver**.
+
+### **Análisis de resultados**
+
+Los resultados obtenidos muestran que el proceso de Mutation-Based Fuzzing logró **generar y ejecutar correctamente 10.000 representaciones inválidas de tableros** a partir de las semillas previamente generadas mediante Grammar-Based Fuzzing.
+
+La **distribución de los operadores de mutación fue relativamente equilibrada**. Se realizaron 3.376 inserciones, 3.253 eliminaciones y 3.371 sustituciones, lo que representa aproximadamente un tercio del total de las pruebas para cada operación.
+
+Esta distribución resulta consistente con la decisión de diseño de seleccionar aleatoriamente los operadores de mutación con igual probabilidad. Las pequeñas diferencias observadas corresponden a la **variabilidad propia del proceso aleatorio** y no a una prioridad establecida para alguno de los operadores.
+
+En cuanto al comportamiento del constructor `Board (String)`, **las 10.000 pruebas fueron clasificadas como `PASS`**. Esto significa que, en todos los casos ejecutados, el constructor rechazó correctamente las representaciones inválidas generadas, lanzando la excepción `IllegalArgumentException` esperada por el harness de pruebas.
+
+No se registraron pruebas clasificadas como `FAIL`, por lo que **no se detectaron casos en los que el constructor aceptara una entrada inválida**. Tampoco se registraron pruebas `UNRESOLVED`, lo que indica que **todas las ejecuciones pudieron ser evaluadas correctamente**, sin timeouts ni problemas que impidieran determinar su resultado.
+
+El **validador** implementado en Python desempeñó un papel importante en el experimento, ya que permitió comprobar previamente que las mutaciones generadas efectivamente correspondieran a entradas inválidas. De esta manera, se evitó ejecutar casos que, a pesar de haber sido modificados, continuaran representando tableros válidos.
+
+Por otra parte, el **tiempo total de ejecución** de 1.529,64 segundos y la **velocidad promedio** de 6,54 pruebas por segundo muestran el costo de ejecutar cada caso de prueba mediante un proceso Java independiente. Si bien esta estrategia introduce un costo asociado a la creación y finalización de cada proceso, permite mantener una separación clara entre la generación de entradas en Python y la evaluación del comportamiento del constructor en Java.
+
+Los resultados obtenidos no permiten afirmar que la implementación sea necesariamente correcta frente a todas las entradas inválidas posibles, ya que las mutaciones realizadas representan únicamente una muestra de las alteraciones que podrían aplicarse sobre las representaciones textuales. Sin embargo, **las 10.000 pruebas realizadas permiten comprobar que el constructor rechazó correctamente una amplia variedad de entradas inválidas generadas mediante las operaciones implementadas**.
+
+### **Conclusión**
+
+La implementación de Mutation-Based Fuzzing permitió desarrollar una **herramienta automatizada para generar representaciones inválidas de tableros a partir de entradas válidas** previamente generadas mediante Grammar-Based Fuzzing.
+
+La utilización de **operaciones de inserción, eliminación y sustitución de caracteres** permitió explorar diferentes formas de alterar la estructura y los valores de las representaciones textuales, mientras que el **validador** desarrollado en Python permitió identificar y descartar las mutaciones que continuaban representando tableros válidos.
+
+La integración entre **el mutador, el validador, el runner y el harness Java** permitió automatizar el proceso completo de generación, ejecución y evaluación de las pruebas, sin necesidad de realizar intervenciones manuales durante el experimento.
+
+A partir de las 10.000 pruebas realizadas, se comprobó que **todas las entradas inválidas generadas fueron rechazadas correctamente por el constructor `Board (String)`**, sin que se detectaran fallos ni resultados indeterminados.
+
+Esta técnica complementa el enfoque utilizado en el ejercicio anterior, ya que **permite evaluar el comportamiento de la implementación frente a entradas que no cumplen con las condiciones necesarias para inicializar un tablero**. Mientras que Grammar-Based Fuzzing permitió comprobar la inicialización de configuraciones válidas, Mutation-Based Fuzzing permitió verificar el rechazo de representaciones inválidas generadas a partir de esas configuraciones.
+
+De esta manera, ambos enfoques permiten evaluar el constructor desde **perspectivas complementarias**, ampliando la cobertura de los casos de prueba y fortaleciendo el proceso de testing automatizado de la implementación.
