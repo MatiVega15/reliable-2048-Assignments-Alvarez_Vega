@@ -30,8 +30,18 @@ replay_pid*
 # Common build tool directories.
 target
 
+# Python virtual environments.
+venv/
+.venv/
+
+# Environment variables and secrets.
+.env
+
+# Python compiled files.
+*.pyc
+
 # Python cache files.
-__pycache__
+__pycache__/
 
 # Evosuite.
 .scaffolding_list.tmp
