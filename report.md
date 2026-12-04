@@ -16,6 +16,8 @@ En el **Assignment 3** se incorporaron dos técnicas adicionales de testing auto
 
 En el **Assignment 4** se exploró la inferencia dinámica de invariantes utilizando la herramienta Daikon. Se recolectaron trazas de ejecución a partir de pruebas manuales, automáticas y rutinas de fuzzing, para luego evaluar los invariantes inferidos y determinar su utilidad como oráculos de prueba en comparación con las aserciones estáticas desarrolladas previamente.
 
+En el **Assignment 5** se profundizó el análisis de la implementación mediante técnicas de Grammar-Based Fuzzing y Mutation-Based Fuzzing, generando tableros válidos e inválidos para evaluar el comportamiento del programa ante distintas entradas. Además, se desarrolló una herramienta de refinamiento de oráculos asistida por LLMs, inspirada en el enfoque de OASIs, que permite analizar aserciones, identificar posibles falsos positivos y falsos negativos, y obtener propuestas de casos de prueba y mutaciones para estudiar sus limitaciones.
+
 ---
 
 # **Assignment 1 (Software Testing Exercise)**
@@ -1994,3 +1996,658 @@ A partir de las 10.000 pruebas realizadas, se comprobó que **todas las entradas
 Esta técnica complementa el enfoque utilizado en el ejercicio anterior, ya que **permite evaluar el comportamiento de la implementación frente a entradas que no cumplen con las condiciones necesarias para inicializar un tablero**. Mientras que Grammar-Based Fuzzing permitió comprobar la inicialización de configuraciones válidas, Mutation-Based Fuzzing permitió verificar el rechazo de representaciones inválidas generadas a partir de esas configuraciones.
 
 De esta manera, ambos enfoques permiten evaluar el constructor desde **perspectivas complementarias**, ampliando la cobertura de los casos de prueba y fortaleciendo el proceso de testing automatizado de la implementación.
+
+## **Ejercicio 2: Refinamiento de oráculos utilizando LLMs**
+
+En este ejercicio se desarrolló una herramienta de análisis de aserciones basada en **Large Language Models (LLMs)**, tomando como referencia el enfoque propuesto por **OASIs (Oracle Assessment and Improvement System)**. El objetivo consiste en utilizar un modelo de lenguaje para obtener feedback sobre la calidad de las aserciones empleadas durante las pruebas, identificando posibles problemas relacionados con su nivel de exigencia.
+
+En particular, se busca analizar dos situaciones:
+
+- **Falsos positivos (False Positives):** ocurren cuando una aserción es demasiado fuerte y rechaza un comportamiento que en realidad es válido. En este caso, se busca generar casos de prueba que permitan demostrar que la implementación puede comportarse correctamente y, aún así, incumplir la aserción.
+- **Falsos negativos (False Negatives):** ocurren cuando una aserción es demasiado débil y permite que pasen comportamientos incorrectos sin detectarlos. Para analizar esta situación, se busca proponer mutaciones sobre la implementación que permitan evaluar si la aserción es capaz de detectar los errores introducidos.
+
+A diferencia de las técnicas de fuzzing desarrolladas en el ejercicio anterior, en este caso no se busca generar directamente una gran cantidad de entradas de manera aleatoria. El enfoque consiste en **utilizar un LLM como asistente para analizar una propiedad del programa**, proporcionar posibles escenarios problemáticos y sugerir pruebas y mutaciones que permitan evaluar la efectividad del oráculo.
+
+La herramienta implementada corresponde a una **versión simplificada de OASIs**. Se limita a recibir el código fuente de una clase Java y una aserción indicada por el usuario, construir una solicitud de análisis y enviarla a un modelo de lenguaje mediante una API. Posteriormente, presenta la respuesta obtenida y permite conservarla como evidencia del análisis realizado.
+
+Es importante destacar que **las sugerencias generadas por el modelo no se consideran resultados verificados automáticamente**. Los casos de prueba y las mutaciones propuestos deben ser revisados y ejecutados sobre la implementación para determinar si efectivamente permiten demostrar un problema en la aserción.
+
+### **Preparación del entorno de desarrollo**
+
+Para implementar la herramienta se utilizó **Python**, ya que permite integrar fácilmente el acceso a servicios externos mediante APIs y organizar el proceso de análisis en distintos componentes.
+
+Se creó el **directorio `LLM-Oracle-Refinement/`**, destinado a contener los archivos correspondientes a este ejercicio.
+
+La **estructura inicial** quedó organizada de la siguiente manera:
+
+```text
+.
+└── LLM-Oracle-Refinement/
+    ├── venv/
+    ├── .env
+    ├── .env.example
+    ├── requirements.txt
+    ├── llm_client.py
+    ├── source_reader.py
+    ├── oracle_refinement.py
+    ├── main.py
+    └── evidencias/
+```
+
+Para comenzar, desde el directorio `LLM-Oracle-Refinement/`, se creó un **entorno virtual de Python** mediante el siguiente comando:
+
+```powershell
+python -m venv venv
+```
+
+La utilización de un entorno virtual permite **mantener las dependencias de este ejercicio aisladas** del resto de las instalaciones de Python del sistema, evitando conflictos con otras versiones de bibliotecas o proyectos.
+
+Una vez creado, se procedió a **activarlo** mediante:
+
+```powershell
+.\venv\Scripts\Activate.ps1
+```
+
+Debido a las **restricciones de ejecución de scripts de PowerShell**, inicialmente fue necesario habilitar la ejecución de scripts únicamente para la sesión actual de la terminal:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+```
+
+Luego de ejecutar este comando, se pudo **activar correctamente el entorno virtual**.
+
+### **Instalación de dependencias**
+
+Para administrar las bibliotecas necesarias se creó el archivo **[`requirements.txt`](LLM-Oracle-Refinement/requirements.txt)**.
+
+En él se declararon las siguientes **dependencias**:
+
+```text
+requests
+python-dotenv
+```
+
+La biblioteca **`requests`** permite realizar solicitudes HTTP hacia el servicio externo que proporciona el modelo de lenguaje. Por otra parte, **`python-dotenv`** permite cargar variables de entorno definidas en un archivo `.env`, evitando tener que escribir directamente las credenciales de acceso dentro del código fuente.
+
+Con el entorno virtual activado, se **instalaron las dependencias** mediante:
+
+```powershell
+pip install -r requirements.txt
+```
+
+De esta manera, quedó preparado el **entorno** necesario para desarrollar y ejecutar la herramienta.
+
+### **Configuración del acceso a la API**
+
+Para realizar las consultas al modelo de lenguaje se utilizó **OpenRouter**, un servicio que permite acceder a diferentes modelos mediante una API compatible con el formato de solicitudes de chat.
+
+En primer lugar, se creó una cuenta y se generó una **clave de acceso a la API**. Para evitar incorporar información sensible directamente en el código fuente, se decidió almacenar las credenciales mediante variables de entorno.
+
+Para esto, se creó el archivo **`.env`**, dentro del directorio `LLM-Oracle-Refinement/`, con la siguiente **configuración**:
+
+```env
+OPENROUTER_API_KEY=TU_API_KEY
+OPENROUTER_MODEL=openrouter/free
+```
+
+La variable `OPENROUTER_API_KEY` contiene la **clave privada necesaria para autenticar las solicitudes**, mientras que `OPENROUTER_MODEL` permite **indicar el modelo que se utilizará durante las consultas**. Se seleccionó `openrouter/free` para utilizar los modelos gratuitos disponibles a través del servicio.
+
+Además, se creó el archivo **[`.env.example`](LLM-Oracle-Refinement/.env.example)**, que contiene una **plantilla** de las variables necesarias para configurar el proyecto:
+
+```env
+OPENROUTER_API_KEY=tu_api_key
+OPENROUTER_MODEL=openrouter/free
+```
+
+Este archivo permite **documentar la configuración requerida** sin exponer la clave real utilizada durante la ejecución.
+
+Por motivos de seguridad, **el archivo `.env` se agregó al `.gitignore`**, de manera que las credenciales no sean incorporadas accidentalmente al repositorio. En cambio, `.env.example` puede mantenerse dentro del proyecto para que otra persona pueda conocer las variables que necesita configurar.
+
+### **Implementación del cliente de comunicación con el LLM**
+
+El primer componente funcional desarrollado fue el **cliente de comunicación con el modelo de lenguaje**, implementado en el archivo **[`llm_client.py`](LLM-Oracle-Refinement/llm_client.py)**.
+
+Su responsabilidad consiste en **centralizar la comunicación con OpenRouter**, evitando que los demás componentes deban encargarse directamente de construir solicitudes HTTP o administrar las credenciales de acceso.
+
+Para esto, se implementó la **función**:
+
+- **`consultar_llm (prompt)`**: recibe un texto con la solicitud de análisis que se desea enviar al modelo y devuelve el contenido de la respuesta generada.
+
+Al iniciar el módulo, se utiliza **`load_dotenv ()` para cargar las variables definidas en el archivo `.env`**. Posteriormente, se recuperan la clave de acceso y el nombre del modelo mediante `os.getenv ()`.
+
+Antes de realizar una consulta, la función **verifica que ambas variables estén configuradas**. Si falta alguna de ellas, se genera una excepción `ValueError` con un mensaje que permite identificar el problema.
+
+Para realizar la comunicación se utiliza `requests.post ()`, enviando una **solicitud** al endpoint de OpenRouter:
+
+```text
+https://openrouter.ai/api/v1/chat/completions
+```
+
+La solicitud incluye los **encabezados** necesarios para la autenticación y el formato del contenido, además de un **cuerpo JSON** que contiene el modelo seleccionado y el mensaje del usuario.
+
+El prompt se envía mediante la **estructura `messages`**, utilizando el **rol `user`**, de acuerdo con el formato de solicitudes de chat.
+
+También se estableció un **tiempo máximo de espera de 60 segundos** para evitar que una consulta quede bloqueada indefinidamente. En caso de que el servicio devuelva una respuesta HTTP de error, se genera una excepción que incluye el código de estado y el contenido de la respuesta recibida.
+
+Finalmente, cuando la solicitud se completa correctamente, **se procesa la respuesta JSON y se recupera el contenido generado por el modelo**, que es devuelto al componente encargado de realizar el análisis.
+
+Esta separación permite que **la comunicación con el servicio externo quede concentrada en un único módulo** y facilita su reutilización desde el resto de la herramienta.
+
+### **Implementación del lector de archivos fuente**
+
+El siguiente componente desarrollado fue el lector de código fuente, implementado en el archivo **[`source_reader.py`](LLM-Oracle-Refinement/source_reader.py)**.
+
+Su objetivo consiste en **recuperar el contenido de los archivos Java que se desean analizar**, permitiendo que el usuario indique una ruta relativa al directorio `src/` o una ruta absoluta del sistema.
+
+Para esto, se definieron **referencias a los directorios principales del proyecto** mediante `pathlib.Path`. De esta manera, el lector puede localizar correctamente los archivos Java sin depender del directorio desde el cual se ejecute la herramienta.
+
+Se implementó la siguiente **función**:
+
+- **`leer_archivo_java (ruta_archivo)`**: recibe la ruta de un archivo Java, verifica que corresponda a un archivo existente con extensión `.java` y devuelve su contenido como una cadena de texto.
+
+Cuando la ruta recibida no es absoluta, se interpreta como **relativa al directorio `src/`** de la actividad. Esto permite indicar, por ejemplo:
+
+```text
+main/java/ar/edu/unrc/game2048/Board.java
+```
+
+Antes de leer el archivo, se realizan distintas **validaciones**:
+
+- Se verifica que la ruta tenga **extensión `.java`**.
+- Se comprueba que **el archivo exista**.
+- Se verifica que **la ruta corresponda efectivamente a un archivo** y no a un directorio.
+
+En caso de que alguna de estas condiciones no se cumpla, se genera la **excepción** correspondiente, permitiendo que el componente que realiza el análisis pueda informar adecuadamente el problema.
+
+Finalmente, **el contenido se recupera utilizando `read_text ()`** con codificación UTF-8.
+
+La implementación de este componente permite **mantener separada la lectura del código fuente de la lógica de análisis**, simplificando el resto del proceso y facilitando la reutilización de esta funcionalidad.
+
+### **Implementación del módulo de refinamiento de oráculos**
+
+Una vez desarrollados los componentes encargados de comunicarse con el modelo de lenguaje y recuperar el código fuente, se implementó el módulo principal de análisis, ubicado en el archivo **[`oracle_refinement.py`](LLM-Oracle-Refinement/oracle_refinement.py)**.
+
+Este componente concentra la lógica necesaria para **analizar una aserción** y constituye el núcleo de la herramienta.
+
+Su función principal es **construir el prompt que se enviará al LLM, coordinar la recuperación del código fuente, solicitar el análisis y conservar la respuesta obtenida como evidencia**.
+
+Para esto, se implementaron dos **funciones** principales:
+
+- **`analizar_asercion (ruta_archivo, asercion, metodo = None, guardar = True, nombre_evidencia = None)`**: coordina el análisis completo de una aserción. Recibe la ruta del archivo Java, la aserción que se desea evaluar y, opcionalmente, el nombre del método relacionado. También permite indicar si se desea guardar la respuesta y establecer un nombre específico para el archivo de evidencia.
+- **`guardar_evidencia (ruta_archivo, codigo_fuente, asercion, resultado, metodo = None, nombre_evidencia = None)`**: se encarga de almacenar la información correspondiente al análisis realizado en un archivo de texto dentro del directorio `evidencias/`.
+
+#### **- Construcción del análisis y del prompt**
+
+La función `analizar_asercion ()` comienza **validando** que se haya proporcionado una aserción y **recuperando el código fuente** mediante `leer_archivo_java ()`.
+
+Si el usuario indica un **método relacionado**, este dato se incorpora al contexto de la solicitud para orientar al modelo hacia la parte del código que resulta más relevante para el análisis.
+
+Posteriormente, se construye un **prompt en español** que contiene el código fuente, la aserción y las instrucciones necesarias para que el modelo realice el análisis.
+
+El prompt solicita que el LLM organice su respuesta contemplando los siguientes **aspectos**:
+
+1. **Interpretación de la aserción:** explicar qué propiedad intenta verificar y qué condiciones establece sobre el comportamiento del programa.
+2. **Análisis de falsos positivos:** determinar si la aserción podría ser demasiado fuerte y rechazar comportamientos que sean válidos según la implementación.
+3. **Generación de casos de prueba para falsos positivos:** proponer pruebas concretas que permitan demostrar que existe un comportamiento válido que incumple la aserción.
+4. **Análisis de falsos negativos:** evaluar si la aserción podría ser demasiado débil y permitir errores que deberían ser detectados.
+5. **Propuesta de mutaciones para falsos negativos:** identificar modificaciones posibles sobre el código fuente que permitan estudiar si la aserción detecta los errores introducidos.
+6. **Justificación basada en el código:** fundamentar las observaciones utilizando fragmentos concretos de la implementación proporcionada.
+7. **Recomendaciones:** presentar posibles mejoras o aspectos que deberían verificarse mediante pruebas adicionales.
+
+Además, se incorporaron instrucciones para **reducir la posibilidad de obtener sugerencias incorrectas o difíciles de validar**. Entre ellas se solicita que el modelo no invente fragmentos de código, que identifique claramente las partes originales de la implementación y que no afirme haber ejecutado pruebas o mutantes cuando únicamente está proponiéndolos.
+
+También se establece que el modelo **no debe modificar automáticamente la aserción ni el código fuente**. Su función consiste en proporcionar feedback y sugerencias que posteriormente puedan ser revisadas por el desarrollador.
+
+**Una vez construido el prompt, se envía al modelo** mediante la función `consultar_llm ()` del módulo `llm_client.py`. La respuesta obtenida se devuelve a quien haya solicitado el análisis y, si está habilitada la opción correspondiente, se almacena como evidencia.
+
+#### **- Registro de evidencias**
+
+Para **conservar los resultados** obtenidos durante los análisis, se implementó la función `guardar_evidencia ()`.
+
+Esta función genera archivos de texto dentro del **directorio**:
+
+```text
+LLM-Oracle-Refinement/evidencias/
+```
+
+Cada archivo contiene **información** suficiente para identificar y reproducir conceptualmente el análisis realizado:
+
+- **Fecha y hora:** momento en el que se efectuó la consulta.
+- **Archivo Java:** ruta del código fuente analizado.
+- **Método relacionado:** método indicado por el usuario, si corresponde.
+- **Código fuente:** contenido completo del archivo Java utilizado como contexto.
+- **Aserción:** propiedad que se solicitó evaluar.
+- **Resultado del LLM:** respuesta completa generada por el modelo.
+
+Los archivos se generan utilizando una **marca temporal** que incluye precisión de microsegundos, lo que permite distinguir diferentes análisis realizados en momentos cercanos.
+
+Además, se utiliza el modo de apertura exclusivo al crear los archivos, **evitando sobrescribir** accidentalmente evidencias anteriores. También se permite indicar un **nombre personalizado** para identificar más fácilmente un análisis determinado.
+
+Este mecanismo permite **mantener un registro de las consultas realizadas y de las respuestas obtenidas**, lo cual resulta especialmente importante para comparar posteriormente las sugerencias del modelo con los resultados de las pruebas efectivamente ejecutadas.
+
+### **Implementación de la interfaz de ejecución**
+
+Para facilitar la utilización de la herramienta se desarrolló una interfaz de consola en el archivo **[`main.py`](LLM-Oracle-Refinement/main.py)**.
+
+Este módulo funciona como **punto de entrada de la aplicación** y permite que el usuario interactúe con el sistema sin necesidad de invocar directamente las funciones internas de los demás componentes.
+
+Se implementaron las siguientes **funciones**:
+
+- **`mostrar_menu ()`**: presenta las opciones disponibles para utilizar la herramienta.
+- **`analizar ()`**: solicita al usuario los datos necesarios para realizar un análisis y coordina la ejecución mediante `analizar_asercion ()`.
+- **`main ()`**: controla el ciclo principal de la aplicación, permitiendo seleccionar las operaciones disponibles y continuar utilizando el programa hasta elegir la opción de salida.
+
+El menú principal ofrece las siguientes **opciones**:
+
+```text
+========================================
+       REFINAMIENTO DE ORÁCULOS
+========================================
+1. Analizar una aserción
+0. Salir
+========================================
+```
+
+Al seleccionar la opción de análisis, el programa solicita:
+
+- **Ruta del archivo Java:** ubicación del código fuente que se desea evaluar.
+- **Aserción:** propiedad que se quiere analizar.
+- **Método relacionado:** nombre del método asociado a la aserción, si corresponde.
+
+El nombre del **método es opcional**. Si el usuario no proporciona uno, se continúa con el análisis utilizando el código fuente completo como contexto.
+
+Una vez ingresados los datos, se invoca la función `analizar_asercion ()` con la opción de **guardar la evidencia habilitada**.
+
+Cuando el modelo devuelve su **respuesta**, esta se presenta directamente en la consola. Además, se informa que el análisis fue almacenado correctamente en el directorio correspondiente.
+
+La interfaz también contempla el manejo de distintos tipos de **excepciones**, permitiendo informar errores relacionados con datos inválidos, archivos inexistentes, problemas de acceso al sistema de archivos u otros errores inesperados.
+
+De esta manera, **`main.py` permite utilizar la herramienta de forma sencilla y centralizada**, mientras que la lógica de comunicación, lectura y análisis permanece distribuida entre los módulos especializados.
+
+### **Consideraciones sobre el funcionamiento de la herramienta**
+
+La implementación desarrollada permite realizar un análisis preliminar de las aserciones utilizando un modelo de lenguaje, pero presenta algunas limitaciones que deben tenerse en cuenta al interpretar sus resultados.
+
+En primer lugar, **el modelo no constituye un mecanismo de verificación formal**. Sus respuestas pueden contener interpretaciones incompletas, propuestas que no sean aplicables directamente al código o casos de prueba que requieran ajustes antes de poder ejecutarse.
+
+Por este motivo, resulta necesario **revisar cada sugerencia** y contrastarla con el comportamiento real de la implementación.
+
+En segundo lugar, la herramienta **no ejecuta automáticamente los casos de prueba ni aplica las mutaciones propuestas**. Su responsabilidad consiste en generar feedback y conservar las sugerencias obtenidas. La validación de los resultados queda a cargo del proceso experimental posterior.
+
+Por último, **el análisis depende del contexto proporcionado al modelo**. En esta versión se utiliza el contenido del archivo Java indicado por el usuario y, opcionalmente, el nombre del método relacionado. Por lo tanto, si una propiedad depende de otras clases o componentes que no se encuentran incluidos en el archivo analizado, el modelo puede no disponer de toda la información necesaria para realizar una evaluación completa.
+
+Estas limitaciones permiten establecer con claridad el alcance de la herramienta: **se trata de un asistente para el análisis y refinamiento de oráculos, no de un reemplazo de la ejecución de pruebas ni de la verificación del comportamiento del programa**.
+
+### **Caso de estudio 1: Análisis de un falso positivo en `Board.isLosingBoard ()`**
+
+#### **- Objetivo**
+
+Analizar una aserción generada por Daikon que resulta ser demasiado restrictiva (**falso positivo**). El objetivo es comprobar si existen estados válidos del programa que no cumplen la aserción, aunque el método se comporte correctamente.
+
+#### **- Aserción seleccionada**
+
+La **aserción** identificada por Daikon para el **método `Board.isLosingBoard ()`** es:
+
+```java
+(return == true) ==> (this.size == 2)
+```
+
+Esta expresión indica que, **cada vez que el método devuelve `true`, el tamaño del tablero debe ser igual a 2**.
+
+#### **- Análisis de la aserción**
+
+La aserción es demasiado restrictiva porque el método `isLosingBoard ()` determina si el jugador perdió comprobando que el tablero no tenga celdas vacías ni movimientos posibles. Sin embargo, **no establece que el tablero deba tener un tamaño específico**.
+
+En la implementación, el **tamaño predeterminado** es `4`, mediante la constante `DEFAULT_SIZE`, y también existen **constructores que permiten crear tableros de cualquier tamaño positivo**. Además, el método `repOk ()` **verifica que el tamaño sea mayor que cero**, pero no exige que sea igual a 2.
+
+Por lo tanto, **es posible tener un tablero de tamaño 4×4 que no tenga celdas vacías ni movimientos posibles**. En ese caso, `isLosingBoard ()` devuelve `true`, pero la aserción de Daikon no se cumple.
+
+#### **- Evidencia en el código fuente**
+
+La implementación de `isLosingBoard ()` **comprueba que no existan celdas vacías y que no haya celdas adyacentes que puedan combinarse**. No realiza ninguna comprobación sobre el tamaño del tablero.
+
+Por otro lado, **los constructores permiten crear tableros de distintos tamaños positivos**. Esto demuestra que la condición `this.size == 2` no es una restricción impuesta por la implementación.
+
+#### **- Contraejemplos propuestos por el LLM**
+
+Se solicitó al LLM que analizara la aserción utilizando el código fuente de `Board.java` y que propusiera **pruebas capaces de demostrar si era demasiado restrictiva**.
+
+El LLM propuso **tres pruebas** JUnit:
+
+##### **Prueba 1: Tablero 4×4**
+
+Se construye un **tablero de 4×4 completamente ocupado**, alternando valores 2 y 4:
+
+```text
+2 4 2 4
+4 2 4 2
+2 4 2 4
+4 2 4 2
+```
+
+No existen celdas vacías ni valores iguales en posiciones adyacentes, por lo que **el método debe devolver `true`**. Sin embargo, **el tamaño del tablero es 4** y no 2.
+
+```java
+@Test
+public void testLosingBoardDefaultSize4x4 () {
+    String tablero = "[2,4,2,4,4,2,4,2,2,4,2,4,4,2,4,2]";
+    Board board = new Board (tablero);
+
+    assertEquals ("El tamaño debe ser 4 (DEFAULT_SIZE)", 4, board.getSize ());
+    assertTrue ("El tablero debe estar en estado de derrota (lleno sin fusiones)", board.isLosingBoard ());
+
+    // La aserción debería violarse acá, return == true pero size == 4 ! 2.
+}
+```
+
+Esta prueba constituye el contraejemplo principal, ya que **muestra un estado válido en el que el método devuelve `true` y la aserción de Daikon no se cumple**.
+
+##### **Prueba 2: Tablero 3×3**
+
+Se propone un segundo **tablero de tamaño 3×3**, también **completamente ocupado y sin movimientos posibles**:
+
+```text
+2 4 2
+4 2 4
+2 4 2
+```
+
+La prueba utiliza el **constructor que recibe el tamaño y una estrategia para generar fichas**, y luego establece manualmente los valores de las celdas.
+
+```java
+@Test
+public void testLosingBoardSize3x3 () {
+    Board board = new Board (3, new RandomTileStrategy ());
+    int [] [] valores = {{2, 4, 2}, {4, 2, 4}, {2, 4, 2}};
+
+    for (int r = 0; r < 3; r ++) {
+        for (int c = 0; c < 3; c ++) {
+            board.setCell (r, c, new Cell (valores [r] [c]));
+        }
+    }
+
+    assertEquals ("El tamaño debe ser 3", 3, board.getSize ());
+    assertTrue ("El tablero 3x3 debe estar en estado de derrota", board.isLosingBoard ());
+
+    // La aserción debería violarse acá, return == true pero size == 3 ! 2.
+}
+```
+
+Esta prueba permite comprobar que **el problema no se limita al tamaño predeterminado de 4×4**.
+
+##### **Prueba 3: Tablero 2×2 (control)**
+
+Por último, el LLM propuso una **prueba de control con un tablero 2×2**:
+
+```text
+2 4
+4 2
+```
+
+En este caso, el método devuelve `true` y el tamaño del tablero es 2, por lo que **la aserción sí se cumple**.
+
+```java
+@Test
+public void testLosingBoardSize2x2 () {
+    Board board = new Board (2, new RandomTileStrategy ());
+
+    board.setCell (0, 0, new Cell (2));
+    board.setCell (0, 1, new Cell (4));
+    board.setCell (1, 0, new Cell (4));
+    board.setCell (1, 1, new Cell (2));
+
+    assertEquals ("El tamaño debe ser 2", 2, board.getSize ());
+    assertTrue ("El tablero 2x2 debe estar en estado de derrota", board.isLosingBoard ());
+    
+    // La aserción debería cumplirse acá, return == true y size == 2.
+}
+```
+
+Esta prueba funciona como control para mostrar un caso en el que **la condición propuesta por Daikon sí se cumple**.
+
+#### **- Resultados del análisis**
+
+El análisis del LLM permitió identificar que **la aserción es demasiado restrictiva**. Las pruebas propuestas muestran dos posibles contraejemplos, con tableros de tamaños 4×4 y 3×3, y un caso de control de tamaño 2×2.
+
+Es importante aclarar que **las pruebas fueron generadas como propuestas por el LLM y todavía deben ejecutarse para confirmar experimentalmente los resultados**. La respuesta del modelo, por sí sola, no constituye una validación de las pruebas.
+
+#### **- Observaciones adicionales**
+
+El LLM también realizó un **análisis de posibles falsos negativos** y propuso mutantes para el método. Sin embargo, esos resultados no forman parte de este caso de estudio, ya que el objetivo es analizar la aserción demasiado restrictiva.
+
+Como posible mejora, **el LLM sugirió expresar propiedades relacionadas directamente con el comportamiento del método, como la ausencia de celdas vacías y de celdas adyacentes combinables**, en lugar de imponer una condición sobre el tamaño del tablero:
+
+```text
+- (return == true) ==> (!hasEmptyCells ()).
+- (return == true) ==> (no hay pares adyacentes fusionables).
+- (return == false) ==> (hasEmptyCells () || existe fusión posible).
+```
+
+#### **- Conclusión**
+
+Este caso permite observar cómo una **aserción inferida por Daikon** puede describir los ejemplos analizados, pero no representar correctamente todos los estados válidos de la implementación.
+
+La condición `this.size == 2` no corresponde a una restricción real del método `isLosingBoard ()`, ya que la implementación permite trabajar con tableros de distintos tamaños. Por este motivo, se considera un **falso positivo**, dado que la aserción es más fuerte de lo que debería ser.
+
+**Evidencia del análisis:** [Ver resultado completo del análisis del LLM](/LLM-Oracle-Refinement/evidencias/caso_01_falso_positivo_isLosingBoard.txt)
+
+### **Caso de estudio 2: Análisis de un falso negativo en `Board.moveUp ()`**
+
+#### **- Objetivo**
+
+Analizar la aserción detectada por Daikon en el método `Board.moveUp ()`, con el objetivo de determinar si representa correctamente el comportamiento esperado del programa o si es **demasiado débil**.
+
+En este caso se busca identificar posibles falsos negativos, es decir, situaciones en las que una aserción se cumple, pero **no garantiza que el método se esté comportando correctamente**.
+
+Para ello, se utiliza el LLM para analizar la aserción seleccionada y proponer mutantes que permitan evaluar si dicha aserción es capaz de **detectar errores en el comportamiento del método**.
+
+#### **- Aserción seleccionada**
+
+La aserción seleccionada corresponde al **método `Board.moveUp ()`**:
+
+```java
+this.score >= orig (this.score)
+```
+
+Esta condición indica que el puntaje del tablero al finalizar la ejecución del método debe ser **mayor o igual al puntaje que tenía antes de ejecutarlo**.
+
+#### **- Análisis de la aserción**
+
+La aserción establece que **el puntaje no puede disminuir** durante la ejecución de `moveUp ()`.
+
+Al analizar el código fuente, se observa que el puntaje solamente se modifica cuando se fusionan dos fichas del mismo valor. En ese caso, se incrementa en el valor de la ficha resultante de la fusión. Si no se producen fusiones, **el puntaje permanece sin cambios**.
+
+Por lo tanto, la condición resulta demasiado débil, ya que únicamente verifica que el puntaje no disminuya, pero **no garantiza que se incremente correctamente cuando corresponde**. Por ejemplo, la aserción seguiría cumpliéndose si el método duplicara el incremento del puntaje, si incrementara el puntaje sin que se produzca una fusión o incluso si no actualizara el puntaje después de una fusión.
+
+Esto significa que podrían existir errores en la implementación que **no serían detectados por esta condición**, por lo que se considera un posible falso negativo.
+
+#### **- Evidencia en el código fuente**
+
+En el método `procesarLinea ()`, se encuentra la instrucción responsable de **incrementar el puntaje cuando se produce una fusión**:
+
+```java
+score += mergedCell.getValue ();
+```
+
+Esta instrucción suma al puntaje **el valor de la ficha resultante de la fusión**.
+
+Sin embargo, la aserción seleccionada no verifica que el incremento sea exactamente el correspondiente a las fusiones realizadas. Solamente comprueba que **el puntaje final sea mayor o igual al inicial**.
+
+#### **- Mutantes propuestos por el LLM**
+
+A partir del análisis realizado, el LLM identificó distintos errores que podrían introducirse en la implementación **sin que la aserción seleccionada llegue a detectarlos**.
+
+##### **Mutante 1: Duplicación del incremento del puntaje**
+
+El primer mutante propuesto consiste en **duplicar el incremento del puntaje durante una fusión**.
+
+Código original:
+
+```java
+score += mergedCell.getValue ();
+```
+
+Código mutado:
+
+```java
+score += mergedCell.getValue () * 2;
+```
+
+En este caso, si se fusionan dos fichas de valor 2, el puntaje debería incrementarse en 4. Sin embargo, con el mutante **se incrementaría en 8**.
+
+La aserción seleccionada seguiría cumpliéndose, ya que el puntaje final continuaría siendo mayor o igual al inicial, a pesar de que **el cálculo sería incorrecto**.
+
+##### **Mutante 2: Omisión de la actualización del puntaje**
+
+El segundo mutante propuesto consiste en **eliminar la actualización del puntaje cuando se produce una fusión**.
+
+Código original:
+
+```java
+score += mergedCell.getValue ();
+```
+
+Código mutado:
+
+```java
+// Se omite la actualización del puntaje.
+```
+
+En este caso, las fichas se fusionarían correctamente, pero **el puntaje permanecería sin cambios**.
+
+La aserción seleccionada también seguiría cumpliéndose, ya que el puntaje final sería igual al inicial, aunque **el comportamiento esperado sería que aumentara**.
+
+##### **Mutante 3: Incremento espurio del puntaje durante un desplazamiento**
+
+El tercer mutante propuesto consiste en **incrementar el puntaje cuando una ficha simplemente se desplaza**, sin que se produzca una fusión.
+
+Para ello, se propone agregar la siguiente instrucción en el bloque `else` de `procesarLinea ()`:
+
+```java
+score += 1;
+```
+
+De esta manera, al desplazar una ficha sin fusionarla, **el puntaje aumentaría incorrectamente**.
+
+La aserción seleccionada seguiría cumpliéndose, ya que el puntaje no disminuiría, aunque se estaría modificando en una situación en la que **debería permanecer sin cambios**.
+
+##### **Mutante 4: Fusión incorrecta sin actualización del tablero (adicional)**
+
+Como mutante adicional, el LLM propone **eliminar la incorporación de la ficha fusionada a la lista de resultados**, manteniendo el incremento del puntaje.
+
+Código original:
+
+```java
+merged.add (mergedCell);
+```
+
+Código mutado:
+
+```java
+// Se omite la incorporación de la ficha fusionada.
+```
+
+En este caso, el puntaje aumentaría como consecuencia de la fusión, pero **la ficha resultante no se incorporaría al tablero**.
+
+La aserción seleccionada seguiría cumpliéndose porque el puntaje no disminuiría, aunque **el estado del tablero sería incorrecto**.
+
+#### **- Pruebas propuestas por el LLM**
+
+Para comprobar los errores identificados, el LLM propuso una clase de pruebas denominada `BoardMoveUpScoreTest`, con **dos pruebas principales**.
+
+La primera permite comprobar el comportamiento del puntaje cuando se fusionan dos fichas, mientras que la segunda verifica que **el puntaje permanezca sin cambios cuando solamente se desplaza una ficha**.
+
+##### **Prueba 1: Fusión de dos fichas**
+
+Esta prueba utiliza un tablero de 4×4 con dos fichas de valor 2 ubicadas en la primera columna. Para construirlo, el LLM propuso un helper `crearTablero ()`. Al ejecutar `moveUp ()`, ambas fichas deberían fusionarse en una ficha de valor 4 y **el puntaje debería aumentar exactamente en 4**.
+
+```java
+@Test
+public void testMoveUp_MergeTwoTiles_ScoreIncreasesByMergedValue () {
+    int [] inicial = {2,0,0,0, 2,0,0,0, 0,0,0,0, 0,0,0,0};
+    Board board = crearTablero (inicial);
+    int scoreInicial = board.getScore (); // 0.
+
+    boolean moved = board.moveUp ();
+
+    assertTrue ("El movimiento debería reportar cambio", moved);
+    assertEquals ("La ficha fusionada debería ser 4", 4, board.getCell (0, 0).getValue ());
+    assertEquals ("La celda origen (1,0) debería quedar vacía", true, board.getCell (1, 0).isEmpty ());
+    assertEquals ("El score debe aumentar exactamente en el valor de la ficha fusionada (4)", scoreInicial + 4, board.getScore ());
+}
+```
+
+Esta prueba permitiría detectar los mutantes 1 y 2, ya que ambos producen un puntaje distinto del esperado. También permitiría detectar el mutante 4, debido a que **la ficha resultante no estaría presente en el tablero**.
+
+##### **Prueba 2: Desplazamiento sin fusión**
+
+Esta prueba utiliza un tablero de 4×4 con una única ficha de valor 2 ubicada en la última fila de la primera columna. Al ejecutar `moveUp ()`, la ficha debería desplazarse hasta la primera fila, **sin que se produzca ninguna fusión ni se modifique el puntaje**.
+
+```java
+@Test
+public void testMoveUp_SlideOnly_NoScoreChange () {
+    int [] inicial = {0,0,0,0, 0,0,0,0, 0,0,0,0, 2,0,0,0};
+    Board board = crearTablero (inicial);
+    int scoreInicial = board.getScore (); // 0.
+
+    boolean moved = board.moveUp ();
+
+    assertTrue ("El movimiento debería reportar cambio (deslizamiento)", moved);
+    assertEquals ("La ficha debería deslizarse al tope", 2, board.getCell (0, 0).getValue ());
+    assertEquals ("La celda origen (3,0) debería quedar vacía", true, board.getCell (3, 0).isEmpty ());
+    assertEquals ("El score NO debe cambiar si no hubo fusión", scoreInicial, board.getScore ());
+}
+```
+
+Esta prueba permitiría detectar el mutante 3, ya que **el puntaje aumentaría incorrectamente durante un simple desplazamiento**.
+
+#### **- Resultados del análisis**
+
+El análisis realizado por el LLM permitió identificar que **la aserción seleccionada no es suficiente para garantizar el correcto funcionamiento** del método `moveUp ()`.
+
+Si bien la condición verifica que el puntaje no disminuya, **no controla que los incrementos sean correctos ni que solamente se produzcan cuando corresponde**.
+
+Los cuatro mutantes propuestos representan distintos **escenarios** en los que podrían existir errores en la implementación sin que la aserción llegue a fallar:
+
+- El **primer mutante** duplica el incremento del puntaje.
+- El **segundo** omite completamente la actualización del puntaje.
+- El **tercero** incrementa el puntaje durante un desplazamiento sin fusión.
+- El **cuarto** incrementa el puntaje, pero no actualiza correctamente el estado del tablero.
+
+Las dos pruebas propuestas permiten evaluar estos escenarios: **la primera apunta a los mutantes 1, 2 y 4, mientras que la segunda apunta al mutante 3**.
+
+Estas pruebas y mutantes constituyen propuestas generadas por el LLM. Su capacidad para detectar los errores debe confirmarse mediante **su ejecución y la validación de los resultados**.
+
+#### **- Observaciones adicionales**
+
+El LLM también sugirió que una aserción más estricta debería verificar que **el puntaje aumente exactamente en la suma de los valores de las fichas resultantes de las fusiones realizadas** durante el movimiento:
+
+```text
+this.score == orig (this.score) + sum (mergedValuesInThisMove)
+```
+
+Si bien no se dispone en la implementación actual de la información necesaria para esta aserción, con pequeños cambios permitiría controlar no solamente que el puntaje no disminuya, sino también que **se actualice correctamente según las operaciones efectuadas**.
+
+Sin embargo, las propuestas generadas por el LLM deben considerarse hipótesis de posibles errores. Es necesario implementar y ejecutar los mutantes, así como correr las pruebas correspondientes, para **comprobar si efectivamente son detectados**.
+
+#### **- Conclusión**
+
+La aserción `this.score >= orig (this.score)` fue identificada como un posible falso negativo porque **es demasiado débil para garantizar el comportamiento correcto** del método `Board.moveUp ()`.
+
+El análisis permitió observar que una condición que solamente verifica que el puntaje no disminuya puede dejar pasar errores relacionados con **el cálculo del puntaje y con la actualización del tablero**.
+
+Los mutantes y las pruebas propuestos por el LLM ofrecen distintos escenarios para evaluar esta limitación. De esta manera, el caso demuestra cómo **el análisis mediante un LLM puede ayudar a identificar posibles debilidades en las aserciones generadas por Daikon y sugerir pruebas concretas para investigarlas**.
+
+[Ver resultado completo del análisis del LLM](/LLM-Oracle-Refinement/evidencias/caso_02_falso_negativo_moveUp.txt)
+
+### **Conclusión del Ejercicio 2**
+
+A partir del desarrollo de este ejercicio, se logró implementar una **herramienta simplificada de refinamiento de oráculos basada en LLMs**, capaz de analizar aserciones sobre el código fuente de una implementación Java y generar sugerencias para evaluar su calidad.
+
+Los dos casos de estudio permitieron analizar **distintos problemas en las aserciones generadas por Daikon**. En el primero, se identificó un falso positivo, donde una condición demasiado restrictiva rechazaba estados válidos del tablero. En el segundo, se estudió un falso negativo, donde una condición demasiado débil podía permitir errores relacionados con el cálculo del puntaje y la actualización del estado del tablero.
+
+Además, el trabajo permitió observar cómo un LLM puede **complementar las técnicas tradicionales de testing**, aportando interpretaciones de las propiedades, posibles contraejemplos, propuestas de pruebas y mutaciones que ayudan a investigar las limitaciones de los oráculos.
+
+Sin embargo, **las respuestas del modelo no constituyen una verificación automática**. Las pruebas y mutaciones sugeridas deben revisarse y ejecutarse sobre la implementación para confirmar su validez y determinar si efectivamente permiten detectar los problemas identificados.
+
+En conclusión, el ejercicio permitió desarrollar una primera aproximación a la **asistencia mediante modelos de lenguaje para el análisis y refinamiento de oráculos**, siguiendo las ideas generales de OASIs. La herramienta proporciona feedback que puede orientar al desarrollador en la evaluación de sus aserciones, manteniendo la decisión final sobre las modificaciones y su validación en manos del usuario.
