@@ -1,0 +1,948 @@
+# Evidencia de análisis de oráculo
+
+    ## Información general
+
+    Fecha y hora: 2026-12-04 18:50:29 Hora estándar de Argentina
+    Archivo Java: main/java/ar/edu/unrc/game2048/Board.java
+    Método relacionado: moveUp ()
+
+    ## Código fuente analizado
+
+    package ar.edu.unrc.game2048;
+
+import java.util.*;
+
+import randoop.CheckRep;
+
+/**
+ * Represents the 2048 game board.
+ * The board is a square grid of Cells, typically 4x4.
+ *
+ * Representation Invariants:
+ * - grid is a non-null square matrix (rows == cols)
+ * - all cells in the grid are non-null (they may be EMPTY)
+ * - all cell values are valid per Cell invariants
+ * - the board is always in a valid game state
+ *
+ * Thread-safety: This class is not thread-safe.
+ */
+public class Board {
+
+    /**
+     * Board default number of rows/columns (4 x 4)
+     */
+    public static final int DEFAULT_SIZE = 4;
+
+    /**
+     * Default winning value: when board contains this value, the player wins (2048)
+     */
+    public static final int WINNING_VALUE = 2048;
+
+    /**
+     * Board size (i.e., number of rows and columns). Must be > 0.
+     */
+    private final int size;
+
+    /**
+     * Contents of the board: a 2D array of Cells. grid[row][col] represents the cell at (row, col).
+     */
+    private final Cell[][] grid;
+
+    /**
+     * Game accumulated score.
+     */
+    private int score;
+
+    /**
+     * Estrategia de generación de nuevas fichas.
+     */
+    private final TileStrategy tileStrategy;
+
+    /**
+     * Creates a new board of the default size (4x4) with two random tiles.
+     */
+    public Board () {
+        this (DEFAULT_SIZE, new RandomTileStrategy ());
+    }
+
+    /**
+     * Creates a new board of the specified size with two random tiles.
+     *
+     * @param size the board size (must be > 0)
+     * @throws IllegalArgumentException if size <= 0
+     */
+    public Board (int size) {
+        this (size, new RandomTileStrategy ());
+    }
+
+    /**
+     * Construye un tablero de 2048 con tamaño por defecto (4x4),
+     * a partir de una representación textual.
+     * 
+     * La cadena debe contener exactamente 16 valores enteros
+     * separados por comas, encerrados entre corchetes. Cada
+     * valor debe ser 0 o bien una potencia de 2.
+     * 
+     * Ejemplo: "[0,0,0,0,4,2,0,0,0,0,0,0,2,2,2,2]".
+     * 
+     * @param tableroInicial representación textual del tablero inicial.
+     * @throws IllegalArgumentException si la cadena es nula, tiene un
+     *         formato incorrecto, una cantidad incorrecta de valores
+     *         o contiene valores inválidos.
+     */
+    public Board (String tableroInicial) {
+        // Se verifica que la representación recibida no sea nula.
+        if (tableroInicial == null) {
+            throw new IllegalArgumentException ("El tablero inicial no puede ser nulo.");
+        }
+
+        // Se eliminan espacios en blanco al principio y al final de la cadena.
+        String entrada = tableroInicial.trim ();
+
+        // Se comprueba que la cadena esté encerrada entre corchetes.
+        if (!entrada.startsWith ("[") || !entrada.endsWith ("]")) {
+            throw new IllegalArgumentException ("El tablero debe estar encerrado entre corchetes.");
+        }
+
+        // Se quitan los corchetes y se conservan únicamente los valores.
+        String contenido = entrada.substring (1, entrada.length () - 1);
+
+        // Se separan los valores utilizando la coma como delimitador.
+        String [] valores = contenido.split (",", -1); // El -1 permite conservar elementos vacíos al final de la cadena.
+
+        // Un tablero de 2048 de tamaño 4x4 debe contener exactamente 16 valores.
+        if (valores.length != DEFAULT_SIZE * DEFAULT_SIZE) {
+            throw new IllegalArgumentException ("El tablero debe contener exactamente 16 valores.");
+        }
+
+        // Se inicializan los atributos del tablero sin generar fichas aleatorias.
+        this.size = DEFAULT_SIZE;
+        this.grid = new Cell [size] [size];
+        this.score = 0;
+        this.tileStrategy = new RandomTileStrategy ();
+
+        // Se recorren todos los valores recibidos para construir la matriz.
+        for (int i = 0; i < valores.length; i ++) {
+            try {
+                // Se convierte el valor textual a entero, ignorando espacios.
+                int valor = Integer.parseInt (valores [i].trim ());
+
+                // Se crea una celda. El constructor Cell valida que el valor sea 0 o potencia de 2.
+                Cell celda = new Cell (valor);
+
+                // Se convierte el índice en coordenadas de la matriz.
+                int fila = i / size;
+                int columna = i % size;
+
+                // Se coloca la celda en su posición correspondiente.
+                grid [fila] [columna] = celda;
+            } catch (NumberFormatException e) {
+                // Si un elemento no pudo convertirse a entero, se rechaza la representación.
+                throw new IllegalArgumentException ("El tablero contiene un valor que no es entero: " + valores [i], e);
+            }
+        }
+    }
+
+    /**
+     * Creates a new board with a specific size and tile generation strategy.
+     *
+     * @param size the board size (must be > 0)
+     * @param strategy the tile generation strategy (not null).
+     * @throws IllegalArgumentException if size <= 0 or strategy is null.
+     */
+    public Board (int size, TileStrategy strategy) {
+        if (strategy == null) {
+            throw new IllegalArgumentException ("La estrategia dada no puede ser nula.");
+        }
+
+        if (size <= 0) {
+            throw new IllegalArgumentException ("Board size must be positive: " + size);
+        }
+        this.size = size;
+        this.grid = new Cell [size] [size];
+        this.score = 0;
+        this.tileStrategy = strategy;
+        initializeEmpty ();
+        addRandomTile ();
+        addRandomTile ();
+    }
+
+    /**
+     * Copy constructor - creates a deep copy of another board.
+     *
+     * @param other the board to copy (not null).
+     * @throws IllegalArgumentException if other is null.
+     */
+    public Board(Board other) {
+        if (other == null) {
+            throw new IllegalArgumentException ("El tablero dado no puede ser nulo.");
+        }
+
+        this.size = other.size;
+        this.grid = new Cell[size][size];
+        this.score = other.score;
+        this.tileStrategy = other.tileStrategy;
+        for (int r = 0; r < size; r++) {
+            for (int c = 0; c < size; c++) {
+                this.grid[r][c] = other.grid[r][c];
+            }
+        }
+    }
+
+    /**
+     * Initializes the board with all EMPTY cells.
+     */
+    private void initializeEmpty() {
+        for (int r = 0; r < size; r++) {
+            for (int c = 0; c < size; c++) {
+                grid[r][c] = Cell.EMPTY;
+            }
+        }
+    }
+
+    /**
+     * Gets the board size (number of rows/columns).
+     *
+     * @return the board size
+     */
+    public int getSize() {
+        return size;
+    }
+
+    /**
+     * Gets the current score.
+     *
+     * @return the score
+     */
+    public int getScore() {
+        return score;
+    }
+
+    /**
+     * Gets the cell at the specified position.
+     *
+     * @param row the row index (0-based)
+     * @param col the column index (0-based)
+     * @return the cell at the specified position
+     * @throws IndexOutOfBoundsException if row or col is out of bounds
+     */
+    public Cell getCell(int row, int col) {
+        validatePosition(row, col);
+        return grid[row][col];
+    }
+
+    /**
+     * Sets a cell at the specified position.
+     *
+     * @param row the row index (0-based)
+     * @param col the column index (0-based)
+     * @param cell the cell to set (must not be null)
+     * @throws IndexOutOfBoundsException if row or col is out of bounds
+     * @throws IllegalArgumentException if cell is null
+     */
+    public void setCell(int row, int col, Cell cell) {
+        validatePosition(row, col);
+        if (cell == null) {
+            throw new IllegalArgumentException("Cell cannot be null");
+        }
+        grid[row][col] = cell;
+    }
+
+    /**
+     * Validates that a position is within bounds.
+     *
+     * @param row the row index
+     * @param col the column index
+     * @throws IndexOutOfBoundsException if the position is out of bounds
+     */
+    private void validatePosition(int row, int col) {
+        if (row < 0 || row >= size || col < 0 || col >= size) {
+            throw new IndexOutOfBoundsException(
+                    String.format("Position (%d, %d) is out of bounds for board size %d",
+                            row, col, size)
+            );
+        }
+    }
+
+    /**
+     * Gets all empty cells on the board.
+     *
+     * @return a set of positions of all empty cells
+     */
+    public Set<Position> getEmptyPositions() {
+        Set<Position> empty = new HashSet<>();
+        for (int r = 0; r < size; r++) {
+            for (int c = 0; c < size; c++) {
+                if (grid[r][c].isEmpty()) {
+                    empty.add(new Position(r, c));
+                }
+            }
+        }
+        return empty;
+    }
+
+    /**
+     * Checks if the board has any empty cells.
+     *
+     * @return true if there is at least one empty cell
+     */
+    public boolean hasEmptyCells() {
+        return !getEmptyPositions().isEmpty();
+    }
+
+    /**
+     * Checks if the board is in a winning state.
+     * A board is winning if it contains a cell with the WINNING_VALUE (2048).
+     *
+     * @return true if the board contains 2048
+     */
+    public boolean isWinningBoard() {
+        for (int r = 0; r < size; r++) {
+            for (int c = 0; c < size; c++) {
+                if (grid[r][c].getValue() == WINNING_VALUE) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Checks if the board is in a losing state (game over).
+     * A board is losing if there are no empty cells AND no adjacent cells
+     * (horizontal or vertical) can be merged.
+     *
+     * @return true if the game is over and the player has lost
+     */
+    public boolean isLosingBoard() {
+        if (hasEmptyCells()) {
+            return false;
+        }
+
+        // Check for possible merges
+        for (int r = 0; r < size; r++) {
+            for (int c = 0; c < size; c++) {
+                Cell current = grid[r][c];
+                // Check right neighbor
+                if (c + 1 < size && current.canMergeWith(grid[r][c + 1])) {
+                    return false;
+                }
+                // Check down neighbor
+                if (r + 1 < size && current.canMergeWith(grid[r + 1][c])) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Checks if the board is full (no empty cells).
+     *
+     * @return true if there are no empty cells
+     */
+    public boolean isFull() {
+        return !hasEmptyCells();
+    }
+
+    // ==================== MOVE OPERATIONS ====================
+
+    /**
+     * Moves all tiles upward.
+     *
+     * @return true if the board changed, false otherwise
+     */
+    public boolean moveUp() {
+        Board previous = new Board(this);
+
+        // For each column, slide up
+        for (int col = 0; col < size; col++) {
+            // Create a list of cells from top to bottom
+            List<Cell> column = new ArrayList<>();
+            for (int row = 0; row < size; row++) {
+                column.add(grid[row][col]);
+            }
+
+            List <Cell> merged = procesarLinea (column);
+
+            // Put back into the column
+            int r = 0;
+            for (Cell c : merged) {
+                grid [r++] [col] = c;
+            }
+        }
+
+        return finalizarMovimiento (previous);
+    }
+
+    /**
+     * Moves all tiles downward.
+     *
+     * @return true if the board changed, false otherwise
+     */
+    public boolean moveDown() {
+        Board previous = new Board(this);
+
+        // For each column, slide down
+        for (int col = 0; col < size; col++) {
+            // Create a list of cells from bottom to top (reverse order)
+            List<Cell> column = new ArrayList<>();
+            for (int row = size - 1; row >= 0; row--) {
+                column.add(grid[row][col]);
+            }
+
+            List <Cell> merged = procesarLinea (column);
+
+            // Put back into the column (reverse back to original order)
+            int r = size - 1;
+            for (Cell c : merged) {
+                grid [r--] [col] = c;
+            }
+        }
+
+        return finalizarMovimiento (previous);
+    }
+
+    /**
+     * Moves all tiles left.
+     *
+     * @return true if the board changed, false otherwise
+     */
+    public boolean moveLeft() {
+        Board previous = new Board(this);
+
+        // For each row, slide left
+        for (int row = 0; row < size; row++) {
+            // Create a list of cells from left to right
+            List<Cell> rowList = new ArrayList<>();
+            for (int col = 0; col < size; col++) {
+                rowList.add(grid[row][col]);
+            }
+
+            List <Cell> merged = procesarLinea (rowList);
+
+            // Put back into the row
+            int c = 0;
+            for (Cell celda : merged) {
+                grid [row] [c++] = celda;
+            }
+        }
+
+        return finalizarMovimiento (previous);
+    }
+
+    /**
+     * Moves all tiles right.
+     *
+     * @return true if the board changed, false otherwise
+     */
+    public boolean moveRight() {
+        Board previous = new Board(this);
+
+        // For each row, slide right
+        for (int row = 0; row < size; row++) {
+            // Create a list of cells from right to left (reverse order)
+            List<Cell> rowList = new ArrayList<>();
+            for (int col = size - 1; col >= 0; col--) {
+                rowList.add(grid[row][col]);
+            }
+
+            List <Cell> merged = procesarLinea (rowList);
+
+            // Put back into the row (reverse back to original order)
+            int c = size - 1;
+            for (Cell celda : merged) {
+                grid [row] [c--] = celda;
+            }
+        }
+
+        return finalizarMovimiento (previous);
+    }
+
+    /**
+     * Procesa una línea de celdas: elimina las celdas vacías, fusiona las celdas
+     * adyacentes y completa con celdas vacías.
+     *
+     * @param celdas Las celdas de la fila o columna a procesar.
+     * @return La línea procesada y completada con celdas vacías.
+     */
+    private List <Cell> procesarLinea (List<Cell> celdas) {
+        // Remove empty cells
+        List<Cell> nonEmpty = new ArrayList<>();
+        for (Cell cell : celdas) {
+            if (!cell.isEmpty()) {
+                nonEmpty.add(cell);
+            }
+        }
+
+        // Merge adjacent equal cells
+        List<Cell> merged = new ArrayList<>();
+        int i = 0;
+        while (i < nonEmpty.size()) {
+            if (i + 1 < nonEmpty.size() &&
+                    nonEmpty.get(i).canMergeWith(nonEmpty.get(i + 1))) {
+                Cell mergedCell = nonEmpty.get(i).mergeWith(nonEmpty.get(i + 1));
+                merged.add(mergedCell);
+                score += mergedCell.getValue();
+                i += 2;
+            } else {
+                merged.add(nonEmpty.get(i));
+                i++;
+            }
+        }
+
+        // Pad with empty cells
+        while (merged.size() < size) {
+            merged.add(Cell.EMPTY);
+        }
+
+        return merged;
+    }
+
+    /**
+     * Finaliza un movimiento verificando si el tablero cambió y agregando una
+     * nueva ficha aleatoria cuando el movimiento fue válido.
+     *
+     * @param previo El tablero antes de realizar el movimiento.
+     * @return true Si el tablero cambió, false en caso contrario.
+     */
+    private boolean finalizarMovimiento (Board previo) {
+        boolean moved = !this.equals(previo);
+        if (moved) {
+            addRandomTile(); // Add new random tile after successful move
+        }
+        return moved;
+    }
+
+    // ==================== RANDOM TILE ADDITION (PRIVATE) ====================
+
+    /**
+     * Adds a random tile (2 or 4) to a random empty cell.
+     * This method is private to maintain encapsulation - tiles are only added
+     * during initialization or after successful moves.
+     */
+    private void addRandomTile () {
+        Set <Position> empty = getEmptyPositions ();
+        if (empty.isEmpty ()) {
+            return;
+        }
+
+        // Se delega la lógica a la estrategia inyectada.
+        Position pos = tileStrategy.determinarPosicion (empty);
+        int value = tileStrategy.determinarValor ();
+
+        grid [pos.row] [pos.col] = new Cell (value);
+    }
+
+    // ==================== UTILITY METHODS ====================
+
+    /**
+     * Checks if this board is structurally identical to another.
+     * Uses deep equality including score.
+     *
+     * @param o the object to compare
+     * @return true if the boards are identical
+     */
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        Board board = (Board) o;
+        return size == board.size &&
+                score == board.score &&
+                Arrays.deepEquals(grid, board.grid);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(size, Arrays.deepHashCode(grid), score);
+    }
+
+    /**
+     * Returns a string representation of the board.
+     * The board is displayed in a grid format with the current score.
+     */
+    @Override
+    public String toString() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Score: ").append(score).append("\n");
+        for (int r = 0; r < size; r++) {
+            sb.append("+");
+            for (int c = 0; c < size; c++) {
+                sb.append("-----+");
+            }
+            sb.append("\n|");
+            for (int c = 0; c < size; c++) {
+                String val = grid[r][c].isEmpty() ? "     " :
+                        String.format("%5d", grid[r][c].getValue());
+                sb.append(val).append("|");
+            }
+            sb.append("\n");
+        }
+        sb.append("+");
+        for (int c = 0; c < size; c++) {
+            sb.append("-----+");
+        }
+        sb.append("\n");
+        return sb.toString();
+    }
+
+    /**
+     * Verifica que el Board se encuentre en un estado de representación válido.
+     *
+     * Invariantes de representación:
+     *  - size debe ser mayor que 0.
+     *  - grid no debe ser null.
+     *  - grid debe ser una matriz cuadrada de tamaño size x size.
+     *  - score debe ser mayor o igual a 0.
+     *  - Ninguna celda del grid debe ser null.
+     *  - Todas las celdas deben cumplir su propio invariante de representación.
+     *  - tileStrategy no debe ser null.
+     *
+     * @return true si el Board cumple todos los invariantes de representación,
+     *         false en caso contrario.
+     */
+    @CheckRep
+    public boolean repOk () {
+        // El tamaño del tablero debe ser positivo.
+        if (size <= 0) {
+            return false;
+        }
+
+        // La matriz debe existir.
+        if (grid == null) {
+            return false;
+        }
+
+        // La matriz debe ser cuadrada.
+        if (grid.length != size) {
+            return false;
+        }
+
+        // El puntaje nunca debe ser negativo.
+        if (score < 0) {
+            return false;
+        }
+
+        for (int r = 0; r < size; r ++) {
+            // Se verifica que cada fila sea válida y tenga la cantidad correcta de columnas.
+            if (grid [r] == null || grid [r].length != size) {
+                return false;
+            }
+
+            for (int c = 0; c < size; c ++) {
+                Cell celda = grid [r] [c];
+
+                // Se verifica que todas las celdas sean válidas.
+                if (celda == null || !celda.repOk ()) {
+                    return false;
+                }
+            }
+        }
+
+        // La estrategia debe estar definida.
+        if (tileStrategy == null) {
+            return false;
+        }
+
+        // Board válido.
+        return true;
+    }
+
+    // ==================== INNER CLASSES ====================
+
+    /**
+     * Represents a direction on the board.
+     */
+    public enum Direction {
+        UP, DOWN, LEFT, RIGHT
+    }
+
+    /**
+     * Represents a position on the board.
+     */
+    public static class Position {
+        public final int row;
+        public final int col;
+
+        public Position(int row, int col) {
+            this.row = row;
+            this.col = col;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (o == null || getClass() != o.getClass()) return false;
+            Position position = (Position) o;
+            return row == position.row && col == position.col;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(row, col);
+        }
+
+        @Override
+        public String toString() {
+            return "(" + row + ", " + col + ")";
+        }
+    }
+}
+
+    ## Aserción analizada
+
+    this.score >= orig (this.score)
+
+    ## Resultados del análisis del LLM
+
+    ## 1. Interpretación de la aserción
+
+La aserción `this.score >= orig(this.score)` (equivalente a `this.score >= \old(this.score)` en notación JML) establece una **postcondición** para el método `moveUp()`: **el puntaje del tablero nunca debe disminuir como resultado de un movimiento hacia arriba**.
+
+*   **Variable involucrada:** `score` (campo `private int score` de la clase `Board`).
+*   **Estados comparados:** El valor de `score` al finalizar la ejecución de `moveUp()` (`this.score`) frente a su valor al inicio de la ejecución (`orig(this.score)`).
+*   **Comportamiento garantizado:** La monotonía no decreciente del puntaje. En las reglas del 2048, el puntaje solo aumenta cuando dos fichas se fusionan (sumando el valor de la ficha resultante). No existe ninguna mecánica en el juego que reste puntos.
+
+## 2. Análisis de posibles falsos positivos
+
+**Evaluación:** La aserción **no presenta falsos positivos** (no es demasiado restrictiva).
+
+**Justificación:**
+1.  **Inicialización:** `score` se inicializa en `0` en todos los constructores (`Board()`, `Board(int)`, `Board(int, TileStrategy)`, `Board(String)`, `Board(Board)`).
+2.   **Modificación:** El único lugar donde `score` se modifica es en el método privado `procesarLinea(List<Cell>)`:
+    ```java
+    Cell mergedCell = nonEmpty.get(i).mergeWith(nonEmpty.get(i + 1));
+    merged.add(mergedCell);
+    score += mergedCell.getValue(); // Única escritura en score
+    i += 2;
+    ```
+3.  **Valores:** `mergedCell.getValue()` retorna la suma de dos valores idénticos (potencias de 2), por lo que es estrictamente positivo (> 0).
+4.  **Flujo de `moveUp`:**
+    *   Crea una copia `previous` (con el `score` original).
+    *   Llama a `procesarLinea` por cada columna.
+    *   `procesarLinea` **solo suma** a `score` si hay fusión (`canMergeWith` es true).
+    *   Si no hay fusiones, `score` no se toca.
+    *   `finalizarMovimiento` compara tableros y añade ficha aleatoria (que **no** modifica `score`).
+
+Por lo tanto, `score` es monótonamente no decreciente durante toda la vida del objeto. Cualquier ejecución válida de `moveUp()` satisfará `this.score >= orig(this.score)`. No existe comportamiento válido que la viole.
+
+## 3. Generación de pruebas para investigar falsos positivos
+
+Dado que el análisis anterior concluye que **no existen falsos positivos** (la aserción es una propiedad necesaria y correcta del código), **no se generan pruebas artificiales** para intentar violarla. Cualquier prueba que ejecute `moveUp()` sobre un tablero válido confirmará la aserción, no la refutará.
+
+## 4. Análisis de posibles falsos negativos
+
+**Evaluación:** La aserción **presenta falsos negativos significativos** (es demasiado permisiva/débil).
+
+La aserción solo verifica que el puntaje no baje. **No detecta** los siguientes comportamientos incorrectos pero compatibles con `score >= old(score)`:
+
+1.  **Incremento incorrecto del puntaje:** El puntaje aumenta, pero en una cantidad errónea (ej. el doble del valor fusionado, o un valor fijo arbitrario).
+2.  **Incremento espurio:** El puntaje aumenta cuando **no** ocurrió ninguna fusión (ej. solo por deslizar fichas, o por agregar la ficha aleatoria).
+3.  **Fusión faltante con incremento:** Ocurre una fusión visual en el tablero (las fichas se combinan), pero el puntaje no se actualiza (se mantiene igual). La aserción `>=` se cumple (0 >= 0), pero la lógica de negocio falla.
+4.  **Corrupción del estado del tablero:** Las fichas se mueven/fusionan incorrectamente (pierden valores, aparecen en posiciones equivocadas, tablero no cuadrado), pero `score` casualmente no disminuye.
+5.  **Falta de generación de ficha aleatoria:** `moveUp` cambia el tablero (hubo fusión), pero `addRandomTile` no se llama. El puntaje subió correctamente, pero el juego se rompe funcionalmente.
+6.  **Generación espuria de ficha aleatoria:** `moveUp` no cambia el tablero (no hubo fusión ni deslizamiento), pero `addRandomTile` se llama igual. El puntaje no cambia (la aserción pasa), pero el juego avanza incorrectamente.
+
+## 5. Generación de mutantes para investigar falsos negativos
+
+A continuación, se proponen tres mutantes independientes que introducen errores graves de lógica de negocio pero **no violan la aserción `this.score >= orig(this.score)`**.
+
+### Mutante 1: Cálculo de puntaje duplicado (Score Doubling)
+
+*   **Clase:** `Board`
+*   **Método:** `procesarLinea(List<Cell>)`
+*   **Instrucción original:**
+    ```java
+    score += mergedCell.getValue();
+    ```
+*   **Instrucción modificada:**
+    ```java
+    score += mergedCell.getValue() * 2; // Error: Doble puntaje por fusión
+    ```
+*   **Comportamiento incorrecto:** Cada fusión otorga el doble de puntos del valor de la ficha resultante (ej. fusionar 2+2=4 da 8 puntos en lugar de 4).
+*   **Por qué la aserción no lo detecta:** El puntaje sigue aumentando (`score` crece), por lo `this.score > orig(this.score)` se cumple estrictamente.
+*   **Prueba para detectarlo:**
+    *   **Objetivo:** Verificar que el incremento del puntaje sea **exactamente** el valor de la ficha fusionada.
+    *   **Entrada:** Tablero 4x4 con dos fichas `2` en la columna 0 (filas 0 y 1), resto vacías. Ejecutar `moveUp()`.
+    *   **Resultado esperado:** Una ficha `4` en (0,0), `score == 4`.
+    *   **Comportamiento mutante:** `score == 8`.
+
+```java
+// Prueba para Mutante 1 (y Mutante 2)
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import org.junit.Test;
+import ar.edu.unrc.game2048.Board;
+import ar.edu.unrc.game2048.Cell;
+
+public class BoardMoveUpScoreTest {
+
+    // Helper para crear tablero determinista 4x4 desde array lineal (row-major)
+    private Board crearTablero(int[] valores) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < valores.length; i++) {
+            sb.append(valores[i]);
+            if (i < valores.length - 1) sb.append(",");
+        }
+        sb.append("]");
+        return new Board(sb.toString());
+    }
+
+    @Test
+    public void testMoveUp_MergeTwoTiles_ScoreIncreasesByMergedValue() {
+        // Arrange: Dos '2' en col 0, filas 0 y 1. Indices lineales: 0, 4.
+        // [2,0,0,0, 2,0,0,0, 0,0,0,0, 0,0,0,0]
+        int[] inicial = {2,0,0,0, 2,0,0,0, 0,0,0,0, 0,0,0,0};
+        Board board = crearTablero(inicial);
+        int scoreInicial = board.getScore(); // 0
+
+        // Act
+        boolean moved = board.moveUp();
+
+        // Assert
+        assertTrue("El movimiento debería reportar cambio", moved);
+        // Verificar estado del tablero: 4 en (0,0)
+        assertEquals("La ficha fusionada debería ser 4", 4, board.getCell(0, 0).getValue());
+        assertEquals("La celda origen (1,0) debería quedar vacía", true, board.getCell(1, 0).isEmpty());
+
+        // VERIFICACIÓN CRÍTICA: Puntaje exacto (Detecta Mutante 1 y Mutante 2)
+        assertEquals("El score debe aumentar exactamente en el valor de la ficha fusionada (4)", 
+                     scoreInicial + 4, board.getScore());
+    }
+}
+```
+
+---
+
+### Mutante 2: Omisión de actualización de puntaje (Missing Score Update)
+
+*   **Clase:** `Board`
+*   **Método:** `procesarLinea(List<Cell>)`
+*   **Instrucción original:**
+    ```java
+    score += mergedCell.getValue();
+    ```
+*   **Instrucción modificada:**
+    ```java
+    // score += mergedCell.getValue(); // Comentado/Eliminado: No se suma puntaje al fusionar
+    ```
+*   **Comportamiento incorrecto:** Las fichas se fusionan visualmente en el tablero (la lógica de `mergeWith` y la actualización de `grid` funcionan), pero el contador `score` no se incrementa.
+*   **Por qué la aserción no lo detecta:** `this.score == orig(this.score)`. La aserción `>=` se cumple (igualdad).
+*   **Prueba para detectarlo:** **La misma prueba `testMoveUp_MergeTwoTiles_ScoreIncreasesByMergedValue` del Mutante 1 la detecta.** Espera `score == 4`, el mutante produce `score == 0`.
+
+---
+
+### Mutante 3: Incremento espurio de puntaje por deslizamiento (Spurious Score on Slide)
+
+*   **Clase:** `Board`
+*   **Método:** `procesarLinea(List<Cell>)`
+*   **Instrucción original (bloque `else` del `while`):**
+    ```java
+    } else {
+        merged.add(nonEmpty.get(i));
+        i++;
+    }
+    ```
+*   **Instrucción modificada:**
+    ```java
+    } else {
+        merged.add(nonEmpty.get(i));
+        score += 1; // Error: Suma 1 punto por cada ficha que solo se desliza (no fusiona)
+        i++;
+    }
+    ```
+*   **Comportamiento incorrecto:** Mover fichas sin fusionarlas (deslizamiento) incrementa el puntaje en 1 por ficha movida.
+*   **Por qué la aserción no lo detecta:** El puntaje aumenta (`score > orig(score)`), satisfaciendo la aserción.
+*   **Prueba para detectarlo:**
+    *   **Objetivo:** Verificar que el puntaje **no cambia** si hay movimiento pero **sin fusión**.
+    *   **Entrada:** Tablero con una ficha `2` en (3,0) (abajo) y vacías arriba. `moveUp()` la desliza a (0,0). No hay fusión posible.
+    *   **Resultado esperado:** Ficha `2` en (0,0), `score == 0`.
+    *   **Comportamiento mutante:** `score == 1` (o más, según implementación exacta del bug).
+
+```java
+// Prueba para Mutante 3 (en la misma clase BoardMoveUpScoreTest)
+
+    @Test
+    public void testMoveUp_SlideOnly_NoScoreChange() {
+        // Arrange: Un '2' en fila 3, col 0 (índice lineal 12). Resto vacío.
+        // [0,0,0,0, 0,0,0,0, 0,0,0,0, 2,0,0,0]
+        int[] inicial = {0,0,0,0, 0,0,0,0, 0,0,0,0, 2,0,0,0};
+        Board board = crearTablero(inicial);
+        int scoreInicial = board.getScore(); // 0
+
+        // Act
+        boolean moved = board.moveUp();
+
+        // Assert
+        assertTrue("El movimiento debería reportar cambio (deslizamiento)", moved);
+        // Verificar deslizamiento: 2 en (0,0)
+        assertEquals("La ficha debería deslizarse al tope", 2, board.getCell(0, 0).getValue());
+        assertEquals("La celda origen (3,0) debería quedar vacía", true, board.getCell(3, 0).isEmpty());
+
+        // VERIFICACIÓN CRÍTICA: Puntaje inalterado (Detecta Mutante 3)
+        assertEquals("El score NO debe cambiar si no hubo fusión", 
+                     scoreInicial, board.getScore());
+    }
+```
+
+---
+
+### Mutante 4 (Adicional): Fusión incorrecta sin actualización de tablero (Ghost Merge)
+
+*   **Clase:** `Board`
+*   **Método:** `procesarLinea(List<Cell>)`
+*   **Instrucción original (bloque `if` de fusión):**
+    ```java
+    if (i + 1 < nonEmpty.size() && nonEmpty.get(i).canMergeWith(nonEmpty.get(i + 1))) {
+        Cell mergedCell = nonEmpty.get(i).mergeWith(nonEmpty.get(i + 1));
+        merged.add(mergedCell);
+        score += mergedCell.getValue();
+        i += 2;
+    }
+    ```
+*   **Instrucción modificada:**
+    ```java
+    if (i + 1 < nonEmpty.size() && nonEmpty.get(i).canMergeWith(nonEmpty.get(i + 1))) {
+        Cell mergedCell = nonEmpty.get(i).mergeWith(nonEmpty.get(i + 1));
+        // merged.add(mergedCell); // ELIMINADO: No se agrega la ficha fusionada a la lista resultado
+        score += mergedCell.getValue(); // Pero SÍ se suma el puntaje
+        i += 2;
+    }
+    ```
+*   **Comportamiento incorrecto:** El puntaje aumenta como si hubiera fusión, pero la ficha resultante **desaparece** del tablero (no se coloca en `merged`, luego se rellena con `EMPTY`).
+*   **Por qué la aserción no lo detecta:** `score` aumenta. `finalizarMovimiento` detecta cambio (`!equals(previous)` porque `score` cambió y `grid` cambió - fichas perdidas), llama a `addRandomTile`. La aserción pasa.
+*   **Prueba para detectarlo:** Verificar que la ficha fusionada **existe** en el tablero en la posición correcta. La prueba `testMoveUp_MergeTwoTiles_ScoreIncreasesByMergedValue` (aserción `board.getCell(0, 0).getValue() == 4`) la detecta.
+
+## 6. Evidencia en el código fuente
+
+1.  **Monotonía de `score` (Ausencia de falsos positivos):**
+    *   Declaración: `private int score;`
+    *   Inicialización: `this.score = 0;` (Constructores) / `this.score = other.score;` (Copy constructor).
+    *   Única escritura: `score += mergedCell.getValue();` en `procesarLinea` (Línea ~228).
+    *   `mergedCell.getValue()` proviene de `Cell.mergeWith`, que suma dos valores positivos (invariante de `Cell`: potencia de 2). Por tanto, `score` solo crece.
+
+2.  **Debilidad de la aserción (Falsos negativos):**
+    *   `procesarLinea` desacopla la **lógica de tablero** (`merged.add(...)`, manipulación de `grid` en `moveUp`) de la **lógica de puntaje** (`score += ...`).
+    *   `finalizarMovimiento` usa `this.equals(previo)` (compara `size`, `score`, `grid` via `Arrays.deepEquals`) para decidir `addRandomTile`.
+    *   No hay validación de que `score` coincida con la suma de valores fusionados en el turno.
+    *   `addRandomTile` no toca `score`.
+
+## 7. Recomendaciones
+
+1.  **Prioridad Alta - Fortalecer el Oráculo (Assertiones):**
+    *   La aserción actual `score >= old(score)` es inútil como oráculo de corrección funcional. **Debe complementarse o reemplazarse.**
+    *   **Oráculo fuerte propuesto:** `this.score == orig(this.score) + sum(mergedValuesInThisMove)`.
+    *   Como no hay acceso directo a "mergedValuesInThisMove" en la API pública, las pruebas de caja negra (JUnit) son la forma práctica de verificar esto (ver pruebas propuestas en Sección 5).
+
+2.  **Ejecución de Pruebas (Sección 5):**
+    *   Ejecutar **`testMoveUp_MergeTwoTiles_ScoreIncreasesByMergedValue`** primero. Detecta los mutantes más críticos: **Mutante 1 (Cálculo erróneo)**, **Mutante 2 (Omisión)** y **Mutante 4 (Fusión fantasma)**.
+    *   Ejecutar **`testMoveUp_SlideOnly_NoScoreChange`** segundo. Detecta **Mutante 3 (Incremento espurio)** y verifica la distinción entre deslizar y fusionar.
+
+3.  **Mutantes a inyectar (Si se usa herramienta de mutación como PIT):**
+    *   Configurar mutadores para operadores aritméticos (`+` -> `*`, `+` -> `-`, eliminación de `+=`) sobre la línea `score += mergedCell.getValue();`.
+    *   Configurar mutadores para insertar statements (`score++`) en bloques `else` adyacentes.
+    *   Verificar que los tests propuestos matan a estos mutantes.
+
+4.  **Mejora de Diseño (Refactoring sugerido):**
+    *   `procesarLinea` debería retornar un objeto `LineResult { List<Cell> cells; int scoreGained; }` en lugar de tener efecto colateral sobre `this.score`. Esto permitiría una postcondición fuerte en `moveUp`: `this.score == old(score) + sum(results[].scoreGained)`.

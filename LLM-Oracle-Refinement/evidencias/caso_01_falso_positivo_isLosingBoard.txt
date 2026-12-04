@@ -1,0 +1,1039 @@
+# Evidencia de análisis de oráculo
+
+    ## Información general
+
+    Fecha y hora: 2026-12-04 16:04:11 Hora estándar de Argentina
+    Archivo Java: main/java/ar/edu/unrc/game2048/Board.java
+    Método relacionado: isLosingBoard ()
+
+    ## Código fuente analizado
+
+    package ar.edu.unrc.game2048;
+
+import java.util.*;
+
+import randoop.CheckRep;
+
+/**
+ * Represents the 2048 game board.
+ * The board is a square grid of Cells, typically 4x4.
+ *
+ * Representation Invariants:
+ * - grid is a non-null square matrix (rows == cols)
+ * - all cells in the grid are non-null (they may be EMPTY)
+ * - all cell values are valid per Cell invariants
+ * - the board is always in a valid game state
+ *
+ * Thread-safety: This class is not thread-safe.
+ */
+public class Board {
+
+    /**
+     * Board default number of rows/columns (4 x 4)
+     */
+    public static final int DEFAULT_SIZE = 4;
+
+    /**
+     * Default winning value: when board contains this value, the player wins (2048)
+     */
+    public static final int WINNING_VALUE = 2048;
+
+    /**
+     * Board size (i.e., number of rows and columns). Must be > 0.
+     */
+    private final int size;
+
+    /**
+     * Contents of the board: a 2D array of Cells. grid[row][col] represents the cell at (row, col).
+     */
+    private final Cell[][] grid;
+
+    /**
+     * Game accumulated score.
+     */
+    private int score;
+
+    /**
+     * Estrategia de generación de nuevas fichas.
+     */
+    private final TileStrategy tileStrategy;
+
+    /**
+     * Creates a new board of the default size (4x4) with two random tiles.
+     */
+    public Board () {
+        this (DEFAULT_SIZE, new RandomTileStrategy ());
+    }
+
+    /**
+     * Creates a new board of the specified size with two random tiles.
+     *
+     * @param size the board size (must be > 0)
+     * @throws IllegalArgumentException if size <= 0
+     */
+    public Board (int size) {
+        this (size, new RandomTileStrategy ());
+    }
+
+    /**
+     * Construye un tablero de 2048 con tamaño por defecto (4x4),
+     * a partir de una representación textual.
+     * 
+     * La cadena debe contener exactamente 16 valores enteros
+     * separados por comas, encerrados entre corchetes. Cada
+     * valor debe ser 0 o bien una potencia de 2.
+     * 
+     * Ejemplo: "[0,0,0,0,4,2,0,0,0,0,0,0,2,2,2,2]".
+     * 
+     * @param tableroInicial representación textual del tablero inicial.
+     * @throws IllegalArgumentException si la cadena es nula, tiene un
+     *         formato incorrecto, una cantidad incorrecta de valores
+     *         o contiene valores inválidos.
+     */
+    public Board (String tableroInicial) {
+        // Se verifica que la representación recibida no sea nula.
+        if (tableroInicial == null) {
+            throw new IllegalArgumentException ("El tablero inicial no puede ser nulo.");
+        }
+
+        // Se eliminan espacios en blanco al principio y al final de la cadena.
+        String entrada = tableroInicial.trim ();
+
+        // Se comprueba que la cadena esté encerrada entre corchetes.
+        if (!entrada.startsWith ("[") || !entrada.endsWith ("]")) {
+            throw new IllegalArgumentException ("El tablero debe estar encerrado entre corchetes.");
+        }
+
+        // Se quitan los corchetes y se conservan únicamente los valores.
+        String contenido = entrada.substring (1, entrada.length () - 1);
+
+        // Se separan los valores utilizando la coma como delimitador.
+        String [] valores = contenido.split (",", -1); // El -1 permite conservar elementos vacíos al final de la cadena.
+
+        // Un tablero de 2048 de tamaño 4x4 debe contener exactamente 16 valores.
+        if (valores.length != DEFAULT_SIZE * DEFAULT_SIZE) {
+            throw new IllegalArgumentException ("El tablero debe contener exactamente 16 valores.");
+        }
+
+        // Se inicializan los atributos del tablero sin generar fichas aleatorias.
+        this.size = DEFAULT_SIZE;
+        this.grid = new Cell [size] [size];
+        this.score = 0;
+        this.tileStrategy = new RandomTileStrategy ();
+
+        // Se recorren todos los valores recibidos para construir la matriz.
+        for (int i = 0; i < valores.length; i ++) {
+            try {
+                // Se convierte el valor textual a entero, ignorando espacios.
+                int valor = Integer.parseInt (valores [i].trim ());
+
+                // Se crea una celda. El constructor Cell valida que el valor sea 0 o potencia de 2.
+                Cell celda = new Cell (valor);
+
+                // Se convierte el índice en coordenadas de la matriz.
+                int fila = i / size;
+                int columna = i % size;
+
+                // Se coloca la celda en su posición correspondiente.
+                grid [fila] [columna] = celda;
+            } catch (NumberFormatException e) {
+                // Si un elemento no pudo convertirse a entero, se rechaza la representación.
+                throw new IllegalArgumentException ("El tablero contiene un valor que no es entero: " + valores [i], e);
+            }
+        }
+    }
+
+    /**
+     * Creates a new board with a specific size and tile generation strategy.
+     *
+     * @param size the board size (must be > 0)
+     * @param strategy the tile generation strategy (not null).
+     * @throws IllegalArgumentException if size <= 0 or strategy is null.
+     */
+    public Board (int size, TileStrategy strategy) {
+        if (strategy == null) {
+            throw new IllegalArgumentException ("La estrategia dada no puede ser nula.");
+        }
+
+        if (size <= 0) {
+            throw new IllegalArgumentException ("Board size must be positive: " + size);
+        }
+        this.size = size;
+        this.grid = new Cell [size] [size];
+        this.score = 0;
+        this.tileStrategy = strategy;
+        initializeEmpty ();
+        addRandomTile ();
+        addRandomTile ();
+    }
+
+    /**
+     * Copy constructor - creates a deep copy of another board.
+     *
+     * @param other the board to copy (not null).
+     * @throws IllegalArgumentException if other is null.
+     */
+    public Board(Board other) {
+        if (other == null) {
+            throw new IllegalArgumentException ("El tablero dado no puede ser nulo.");
+        }
+
+        this.size = other.size;
+        this.grid = new Cell[size][size];
+        this.score = other.score;
+        this.tileStrategy = other.tileStrategy;
+        for (int r = 0; r < size; r++) {
+            for (int c = 0; c < size; c++) {
+                this.grid[r][c] = other.grid[r][c];
+            }
+        }
+    }
+
+    /**
+     * Initializes the board with all EMPTY cells.
+     */
+    private void initializeEmpty() {
+        for (int r = 0; r < size; r++) {
+            for (int c = 0; c < size; c++) {
+                grid[r][c] = Cell.EMPTY;
+            }
+        }
+    }
+
+    /**
+     * Gets the board size (number of rows/columns).
+     *
+     * @return the board size
+     */
+    public int getSize() {
+        return size;
+    }
+
+    /**
+     * Gets the current score.
+     *
+     * @return the score
+     */
+    public int getScore() {
+        return score;
+    }
+
+    /**
+     * Gets the cell at the specified position.
+     *
+     * @param row the row index (0-based)
+     * @param col the column index (0-based)
+     * @return the cell at the specified position
+     * @throws IndexOutOfBoundsException if row or col is out of bounds
+     */
+    public Cell getCell(int row, int col) {
+        validatePosition(row, col);
+        return grid[row][col];
+    }
+
+    /**
+     * Sets a cell at the specified position.
+     *
+     * @param row the row index (0-based)
+     * @param col the column index (0-based)
+     * @param cell the cell to set (must not be null)
+     * @throws IndexOutOfBoundsException if row or col is out of bounds
+     * @throws IllegalArgumentException if cell is null
+     */
+    public void setCell(int row, int col, Cell cell) {
+        validatePosition(row, col);
+        if (cell == null) {
+            throw new IllegalArgumentException("Cell cannot be null");
+        }
+        grid[row][col] = cell;
+    }
+
+    /**
+     * Validates that a position is within bounds.
+     *
+     * @param row the row index
+     * @param col the column index
+     * @throws IndexOutOfBoundsException if the position is out of bounds
+     */
+    private void validatePosition(int row, int col) {
+        if (row < 0 || row >= size || col < 0 || col >= size) {
+            throw new IndexOutOfBoundsException(
+                    String.format("Position (%d, %d) is out of bounds for board size %d",
+                            row, col, size)
+            );
+        }
+    }
+
+    /**
+     * Gets all empty cells on the board.
+     *
+     * @return a set of positions of all empty cells
+     */
+    public Set<Position> getEmptyPositions() {
+        Set<Position> empty = new HashSet<>();
+        for (int r = 0; r < size; r++) {
+            for (int c = 0; c < size; c++) {
+                if (grid[r][c].isEmpty()) {
+                    empty.add(new Position(r, c));
+                }
+            }
+        }
+        return empty;
+    }
+
+    /**
+     * Checks if the board has any empty cells.
+     *
+     * @return true if there is at least one empty cell
+     */
+    public boolean hasEmptyCells() {
+        return !getEmptyPositions().isEmpty();
+    }
+
+    /**
+     * Checks if the board is in a winning state.
+     * A board is winning if it contains a cell with the WINNING_VALUE (2048).
+     *
+     * @return true if the board contains 2048
+     */
+    public boolean isWinningBoard() {
+        for (int r = 0; r < size; r++) {
+            for (int c = 0; c < size; c++) {
+                if (grid[r][c].getValue() == WINNING_VALUE) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Checks if the board is in a losing state (game over).
+     * A board is losing if there are no empty cells AND no adjacent cells
+     * (horizontal or vertical) can be merged.
+     *
+     * @return true if the game is over and the player has lost
+     */
+    public boolean isLosingBoard() {
+        if (hasEmptyCells()) {
+            return false;
+        }
+
+        // Check for possible merges
+        for (int r = 0; r < size; r++) {
+            for (int c = 0; c < size; c++) {
+                Cell current = grid[r][c];
+                // Check right neighbor
+                if (c + 1 < size && current.canMergeWith(grid[r][c + 1])) {
+                    return false;
+                }
+                // Check down neighbor
+                if (r + 1 < size && current.canMergeWith(grid[r + 1][c])) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Checks if the board is full (no empty cells).
+     *
+     * @return true if there are no empty cells
+     */
+    public boolean isFull() {
+        return !hasEmptyCells();
+    }
+
+    // ==================== MOVE OPERATIONS ====================
+
+    /**
+     * Moves all tiles upward.
+     *
+     * @return true if the board changed, false otherwise
+     */
+    public boolean moveUp() {
+        Board previous = new Board(this);
+
+        // For each column, slide up
+        for (int col = 0; col < size; col++) {
+            // Create a list of cells from top to bottom
+            List<Cell> column = new ArrayList<>();
+            for (int row = 0; row < size; row++) {
+                column.add(grid[row][col]);
+            }
+
+            List <Cell> merged = procesarLinea (column);
+
+            // Put back into the column
+            int r = 0;
+            for (Cell c : merged) {
+                grid [r++] [col] = c;
+            }
+        }
+
+        return finalizarMovimiento (previous);
+    }
+
+    /**
+     * Moves all tiles downward.
+     *
+     * @return true if the board changed, false otherwise
+     */
+    public boolean moveDown() {
+        Board previous = new Board(this);
+
+        // For each column, slide down
+        for (int col = 0; col < size; col++) {
+            // Create a list of cells from bottom to top (reverse order)
+            List<Cell> column = new ArrayList<>();
+            for (int row = size - 1; row >= 0; row--) {
+                column.add(grid[row][col]);
+            }
+
+            List <Cell> merged = procesarLinea (column);
+
+            // Put back into the column (reverse back to original order)
+            int r = size - 1;
+            for (Cell c : merged) {
+                grid [r--] [col] = c;
+            }
+        }
+
+        return finalizarMovimiento (previous);
+    }
+
+    /**
+     * Moves all tiles left.
+     *
+     * @return true if the board changed, false otherwise
+     */
+    public boolean moveLeft() {
+        Board previous = new Board(this);
+
+        // For each row, slide left
+        for (int row = 0; row < size; row++) {
+            // Create a list of cells from left to right
+            List<Cell> rowList = new ArrayList<>();
+            for (int col = 0; col < size; col++) {
+                rowList.add(grid[row][col]);
+            }
+
+            List <Cell> merged = procesarLinea (rowList);
+
+            // Put back into the row
+            int c = 0;
+            for (Cell celda : merged) {
+                grid [row] [c++] = celda;
+            }
+        }
+
+        return finalizarMovimiento (previous);
+    }
+
+    /**
+     * Moves all tiles right.
+     *
+     * @return true if the board changed, false otherwise
+     */
+    public boolean moveRight() {
+        Board previous = new Board(this);
+
+        // For each row, slide right
+        for (int row = 0; row < size; row++) {
+            // Create a list of cells from right to left (reverse order)
+            List<Cell> rowList = new ArrayList<>();
+            for (int col = size - 1; col >= 0; col--) {
+                rowList.add(grid[row][col]);
+            }
+
+            List <Cell> merged = procesarLinea (rowList);
+
+            // Put back into the row (reverse back to original order)
+            int c = size - 1;
+            for (Cell celda : merged) {
+                grid [row] [c--] = celda;
+            }
+        }
+
+        return finalizarMovimiento (previous);
+    }
+
+    /**
+     * Procesa una línea de celdas: elimina las celdas vacías, fusiona las celdas
+     * adyacentes y completa con celdas vacías.
+     *
+     * @param celdas Las celdas de la fila o columna a procesar.
+     * @return La línea procesada y completada con celdas vacías.
+     */
+    private List <Cell> procesarLinea (List<Cell> celdas) {
+        // Remove empty cells
+        List<Cell> nonEmpty = new ArrayList<>();
+        for (Cell cell : celdas) {
+            if (!cell.isEmpty()) {
+                nonEmpty.add(cell);
+            }
+        }
+
+        // Merge adjacent equal cells
+        List<Cell> merged = new ArrayList<>();
+        int i = 0;
+        while (i < nonEmpty.size()) {
+            if (i + 1 < nonEmpty.size() &&
+                    nonEmpty.get(i).canMergeWith(nonEmpty.get(i + 1))) {
+                Cell mergedCell = nonEmpty.get(i).mergeWith(nonEmpty.get(i + 1));
+                merged.add(mergedCell);
+                score += mergedCell.getValue();
+                i += 2;
+            } else {
+                merged.add(nonEmpty.get(i));
+                i++;
+            }
+        }
+
+        // Pad with empty cells
+        while (merged.size() < size) {
+            merged.add(Cell.EMPTY);
+        }
+
+        return merged;
+    }
+
+    /**
+     * Finaliza un movimiento verificando si el tablero cambió y agregando una
+     * nueva ficha aleatoria cuando el movimiento fue válido.
+     *
+     * @param previo El tablero antes de realizar el movimiento.
+     * @return true Si el tablero cambió, false en caso contrario.
+     */
+    private boolean finalizarMovimiento (Board previo) {
+        boolean moved = !this.equals(previo);
+        if (moved) {
+            addRandomTile(); // Add new random tile after successful move
+        }
+        return moved;
+    }
+
+    // ==================== RANDOM TILE ADDITION (PRIVATE) ====================
+
+    /**
+     * Adds a random tile (2 or 4) to a random empty cell.
+     * This method is private to maintain encapsulation - tiles are only added
+     * during initialization or after successful moves.
+     */
+    private void addRandomTile () {
+        Set <Position> empty = getEmptyPositions ();
+        if (empty.isEmpty ()) {
+            return;
+        }
+
+        // Se delega la lógica a la estrategia inyectada.
+        Position pos = tileStrategy.determinarPosicion (empty);
+        int value = tileStrategy.determinarValor ();
+
+        grid [pos.row] [pos.col] = new Cell (value);
+    }
+
+    // ==================== UTILITY METHODS ====================
+
+    /**
+     * Checks if this board is structurally identical to another.
+     * Uses deep equality including score.
+     *
+     * @param o the object to compare
+     * @return true if the boards are identical
+     */
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        Board board = (Board) o;
+        return size == board.size &&
+                score == board.score &&
+                Arrays.deepEquals(grid, board.grid);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(size, Arrays.deepHashCode(grid), score);
+    }
+
+    /**
+     * Returns a string representation of the board.
+     * The board is displayed in a grid format with the current score.
+     */
+    @Override
+    public String toString() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Score: ").append(score).append("\n");
+        for (int r = 0; r < size; r++) {
+            sb.append("+");
+            for (int c = 0; c < size; c++) {
+                sb.append("-----+");
+            }
+            sb.append("\n|");
+            for (int c = 0; c < size; c++) {
+                String val = grid[r][c].isEmpty() ? "     " :
+                        String.format("%5d", grid[r][c].getValue());
+                sb.append(val).append("|");
+            }
+            sb.append("\n");
+        }
+        sb.append("+");
+        for (int c = 0; c < size; c++) {
+            sb.append("-----+");
+        }
+        sb.append("\n");
+        return sb.toString();
+    }
+
+    /**
+     * Verifica que el Board se encuentre en un estado de representación válido.
+     *
+     * Invariantes de representación:
+     *  - size debe ser mayor que 0.
+     *  - grid no debe ser null.
+     *  - grid debe ser una matriz cuadrada de tamaño size x size.
+     *  - score debe ser mayor o igual a 0.
+     *  - Ninguna celda del grid debe ser null.
+     *  - Todas las celdas deben cumplir su propio invariante de representación.
+     *  - tileStrategy no debe ser null.
+     *
+     * @return true si el Board cumple todos los invariantes de representación,
+     *         false en caso contrario.
+     */
+    @CheckRep
+    public boolean repOk () {
+        // El tamaño del tablero debe ser positivo.
+        if (size <= 0) {
+            return false;
+        }
+
+        // La matriz debe existir.
+        if (grid == null) {
+            return false;
+        }
+
+        // La matriz debe ser cuadrada.
+        if (grid.length != size) {
+            return false;
+        }
+
+        // El puntaje nunca debe ser negativo.
+        if (score < 0) {
+            return false;
+        }
+
+        for (int r = 0; r < size; r ++) {
+            // Se verifica que cada fila sea válida y tenga la cantidad correcta de columnas.
+            if (grid [r] == null || grid [r].length != size) {
+                return false;
+            }
+
+            for (int c = 0; c < size; c ++) {
+                Cell celda = grid [r] [c];
+
+                // Se verifica que todas las celdas sean válidas.
+                if (celda == null || !celda.repOk ()) {
+                    return false;
+                }
+            }
+        }
+
+        // La estrategia debe estar definida.
+        if (tileStrategy == null) {
+            return false;
+        }
+
+        // Board válido.
+        return true;
+    }
+
+    // ==================== INNER CLASSES ====================
+
+    /**
+     * Represents a direction on the board.
+     */
+    public enum Direction {
+        UP, DOWN, LEFT, RIGHT
+    }
+
+    /**
+     * Represents a position on the board.
+     */
+    public static class Position {
+        public final int row;
+        public final int col;
+
+        public Position(int row, int col) {
+            this.row = row;
+            this.col = col;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (o == null || getClass() != o.getClass()) return false;
+            Position position = (Position) o;
+            return row == position.row && col == position.col;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(row, col);
+        }
+
+        @Override
+        public String toString() {
+            return "(" + row + ", " + col + ")";
+        }
+    }
+}
+
+    ## Aserción analizada
+
+    (return == true) ==> (this.size == 2)
+
+    ## Resultados del análisis del LLM
+
+    ## 1. Interpretación de la aserción
+
+La aserción `(return == true) ==> (this.size == 2)` establece una **implicación lógica** sobre el método `isLosingBoard()`:
+
+- **Antecedente**: `isLosingBoard()` retorna `true` (el tablero está en estado de derrota).
+- **Consecuente**: `this.size == 2` (el tamaño del tablero es 2×2).
+
+**Propiedad que intenta garantizar**: *Sólo los tableros de tamaño 2×2 pueden estar en estado de derrota*. Es decir, si el método detecta que el juego terminó (no hay celdas vacías y no hay fusiones posibles), entonces necesariamente el tablero debe ser de 2×2.
+
+**Variables y condiciones involucradas**:
+- `this.size`: atributo `private final int size` que define las dimensiones del tablero (filas = columnas = size).
+- `isLosingBoard()`: método que verifica si `hasEmptyCells()` es `false` y no existen celdas adyacentes (horizontal o vertical) que puedan fusionarse (`canMergeWith`).
+- `DEFAULT_SIZE = 4`: el tamaño por defecto del juego 2048 estándar.
+
+---
+
+## 2. Análisis de posibles falsos positivos
+
+**La aserción es demasiado restrictiva y produce falsos positivos.**
+
+El juego 2048 estándar se juega en un tablero **4×4** (`DEFAULT_SIZE = 4`). Es perfectamente válido y esperado que un tablero 4×4 llegue a un estado de derrota (game over): cuando todas las 16 celdas están ocupadas y no hay pares adyacentes con el mismo valor.
+
+**Comportamientos válidos que quedarían rechazados**:
+- Un tablero 4×4 lleno sin fusiones posibles → `isLosingBoard()` retorna `true`, pero `size == 4`, violando la aserción.
+- Cualquier tablero de tamaño `n × n` con `n > 2` que esté lleno y sin movimientos posibles.
+- Los constructores `Board()`, `Board(int size)`, `Board(int size, TileStrategy)` y `Board(String)` permiten tamaños arbitrarios (`size > 0`). Ninguno restringe el tamaño a 2.
+
+**Conclusión**: La aserción contradice la especificación del juego (2048 se juega en 4×4) y la implementación real, que soporta cualquier `size > 0`.
+
+---
+
+## 3. Generación de pruebas para investigar falsos positivos
+
+A continuación se presentan pruebas JUnit 4 que demuestran que la aserción falla ante comportamientos válidos del programa.
+
+### Prueba 1: Tablero 4×4 (tamaño por defecto) en estado de derrota
+
+```java
+package ar.edu.unrc.game2048;
+
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class BoardIsLosingBoardFalsePositiveTest {
+
+    /**
+     * Verifica que un tablero 4x4 (tamaño por defecto) puede estar en estado de derrota.
+     * 
+     * Comportamiento: isLosingBoard() debe retornar true para un tablero 4x4 lleno
+     * sin celdas adyacentes fusionables. La aserción (return == true) ==> (size == 2)
+     * fallaría porque size == 4.
+     * 
+     * Datos de entrada: tablero 4x4 construido desde cadena con valores que impiden
+     * cualquier fusión (potencias de 2 alternadas).
+     * 
+     * Resultado esperado: isLosingBoard() == true y size == 4.
+     * 
+     * Justificación: El juego 2048 estándar usa tablero 4x4. Llegar a game over
+     * en 4x4 es el comportamiento normal y esperado.
+     */
+    @Test
+    public void testLosingBoardDefaultSize4x4() {
+        // Tablero 4x4 lleno con patrón que impide fusiones:
+        // 2, 4, 2, 4
+        // 4, 2, 4, 2
+        // 2, 4, 2, 4
+        // 4, 2, 4, 2
+        // No hay adyacentes iguales ni en filas ni en columnas.
+        String tablero = "[2,4,2,4,4,2,4,2,2,4,2,4,4,2,4,2]";
+
+        Board board = new Board(tablero);
+
+        assertEquals("El tamaño debe ser 4 (DEFAULT_SIZE)", 4, board.getSize());
+        assertTrue("El tablero debe estar en estado de derrota (lleno sin fusiones)", board.isLosingBoard());
+
+        // La aserción (return == true) ==> (size == 2) se violaría aquí:
+        // return == true PERO size == 4 != 2
+    }
+}
+```
+
+### Prueba 2: Tablero 3×3 en estado de derrota
+
+```java
+package ar.edu.unrc.game2048;
+
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class BoardIsLosingBoardSize3Test {
+
+    /**
+     * Verifica que un tablero 3x3 puede estar en estado de derrota.
+     * 
+     * Comportamiento: isLosingBoard() retorna true para tablero 3x3 lleno sin fusiones.
+     * La aserción falla porque size == 3.
+     * 
+     * Datos de entrada: constructor Board(int size) con size=3 y disposición
+     * de fichas que impide fusiones.
+     * 
+     * Resultado esperado: isLosingBoard() == true y size == 3.
+     * 
+     * Justificación: La clase Board permite cualquier size > 0. Un 3x3 es
+     * un tablero válido y puede llegar a game over.
+     */
+    @Test
+    public void testLosingBoardSize3x3() {
+        // Tablero 3x3: 9 valores, patrón sin adyacentes iguales
+        // 2, 4, 2
+        // 4, 2, 4
+        // 2, 4, 2
+        String tablero = "[2,4,2,4,2,4,2,4,2]";
+
+        // Nota: El constructor Board(String) fuerza DEFAULT_SIZE (4).
+        // Para probar size=3 necesitamos usar reflexión o el constructor Board(int, TileStrategy)
+        // y luego poblar manualmente. Usamos el constructor Board(int, TileStrategy).
+
+        Board board = new Board(3, new RandomTileStrategy());
+
+        // Vaciar y poblar con patrón sin fusiones
+        // 2, 4, 2
+        // 4, 2, 4
+        // 2, 4, 2
+        int[][] valores = {{2,4,2}, {4,2,4}, {2,4,2}};
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++) {
+                board.setCell(r, c, new Cell(valores[r][c]));
+            }
+        }
+
+        assertEquals("El tamaño debe ser 3", 3, board.getSize());
+        assertTrue("El tablero 3x3 debe estar en estado de derrota", board.isLosingBoard());
+
+        // La aserción falla: return == true PERO size == 3 != 2
+    }
+}
+```
+
+### Prueba 3: Tablero 2×2 en estado de derrota (caso que *sí* satisface la aserción)
+
+```java
+package ar.edu.unrc.game2048;
+
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class BoardIsLosingBoardSize2Test {
+
+    /**
+     * Verifica que un tablero 2x2 en estado de derrota SATISFACE la aserción.
+     * 
+     * Este test documenta el único caso donde la aserción no produce falso positivo.
+     * Sirve como control para confirmar que la aserción solo es válida para size=2.
+     */
+    @Test
+    public void testLosingBoardSize2x2() {
+        // Tablero 2x2: 4 valores sin fusiones posibles
+        // 2, 4
+        // 4, 2
+        Board board = new Board(2, new RandomTileStrategy());
+
+        board.setCell(0, 0, new Cell(2));
+        board.setCell(0, 1, new Cell(4));
+        board.setCell(1, 0, new Cell(4));
+        board.setCell(1, 1, new Cell(2));
+
+        assertEquals("El tamaño debe ser 2", 2, board.getSize());
+        assertTrue("El tablero 2x2 debe estar en estado de derrota", board.isLosingBoard());
+
+        // Aquí la aserción se cumple: return == true Y size == 2
+    }
+}
+```
+
+---
+
+## 4. Análisis de posibles falsos negativos
+
+**La aserción no produce falsos negativos en el sentido estricto** (no permite que un comportamiento incorrecto pase inadvertido *por culpa de la aserción*), porque la aserción es una **postcondición** que restringe el valor de retorno. Sin embargo, **la aserción enmascara un error de diseño**: si un desarrollador cree que `isLosingBoard()` solo puede retornar `true` cuando `size == 2`, podría introducir bugs en lógica que depende de este método.
+
+**Comportamientos incorrectos que podrían pasar inadvertidos si se confía en la aserción**:
+- Código cliente que asume `if (board.isLosingBoard()) { assert board.getSize() == 2; }` fallaría en tableros 4×4 válidos.
+- Lógica de IA o pruebas que solo testean game over en tableros 2×2, dejando sin cobertura el caso real (4×4).
+
+La aserción es **incorrecta como especificación**, no como detector de bugs de implementación de `isLosingBoard()`.
+
+---
+
+## 5. Generación de mutantes para investigar falsos negativos
+
+Dado que la aserción es una postcondición errónea (no un oracle que verifica la corrección de `isLosingBoard()`), los mutantes tradicionales sobre `isLosingBoard()` **sí serían detectados por tests correctos**, pero **no por esta aserción**. La aserción no verifica la *lógica* de `isLosingBoard()`, solo restringe su resultado según `size`.
+
+A continuación, mutantes en `isLosingBoard()` que representan errores reales de implementación. La aserción `(return == true) ==> (size == 2)` **no detecta** estos errores porque no valida la semántica del método.
+
+### Mutante 1: Inversión de la condición de celdas vacías
+
+**Clase**: `Board`  
+**Método**: `isLosingBoard()`  
+**Instrucción original**:
+```java
+if (hasEmptyCells()) {
+    return false;
+}
+```
+
+**Instrucción mutada**:
+```java
+if (hasEmptyCells()) {
+    return true;  // MUTANTE: retorna true si HAY celdas vacías
+}
+```
+
+**Comportamiento incorrecto**: El tablero se considera "perdido" cuando todavía tiene celdas vacías (juego no terminado).
+
+**Por qué la aserción no lo detecta**: Si `size == 2` y hay celdas vacías, el mutante retorna `true` y `size == 2`, satisfaciendo la aserción. Si `size == 4`, el mutante retorna `true` pero la aserción falla (falso positivo de la aserción, no detección del mutante). La aserción falla por motivos ajenos al mutante.
+
+**Prueba para detectar el mutante**:
+```java
+@Test
+public void testMutant1_EmptyCellsNotLosing() {
+    Board board = new Board(4, new RandomTileStrategy());
+    // Tablero con celdas vacías -> NO debe ser losing
+    board.setCell(0, 0, new Cell(2));
+    board.setCell(0, 1, new Cell(4));
+    // Resto EMPTY por defecto
+    assertFalse("Tablero con celdas vacías no debe ser losing", board.isLosingBoard());
+}
+```
+
+---
+
+### Mutante 2: Omisión de verificación de fusión hacia abajo
+
+**Clase**: `Board`  
+**Método**: `isLosingBoard()`  
+**Instrucción original**:
+```java
+// Check down neighbor
+if (r + 1 < size && current.canMergeWith(grid[r + 1][c])) {
+    return false;
+}
+```
+
+**Instrucción mutada** (eliminación del bloque):
+```java
+// Check down neighbor - ELIMINADO
+```
+
+**Comportamiento incorrecto**: No detecta fusiones verticales. Un tablero con celdas iguales en la misma columna se reporta erróneamente como "perdido".
+
+**Por qué la aserción no lo detecta**: En un tablero 2×2 con fusión vertical posible, el mutante retorna `true` (incorrectamente) y `size == 2`, satisfaciendo la aserción. La aserción aprueba un resultado erróneo.
+
+**Prueba para detectar el mutante**:
+```java
+@Test
+public void testMutant2_VerticalMergeNotLosing() {
+    Board board = new Board(2, new RandomTileStrategy());
+    // Columna 0: dos celdas con valor 2 (pueden fusionarse verticalmente)
+    board.setCell(0, 0, new Cell(2));
+    board.setCell(1, 0, new Cell(2));
+    board.setCell(0, 1, new Cell(4));
+    board.setCell(1, 1, new Cell(8));
+
+    assertFalse("Tablero con fusión vertical posible no debe ser losing", board.isLosingBoard());
+}
+```
+
+---
+
+### Mutante 3: Condición de fusión invertida (siempre retorna false en el bucle)
+
+**Clase**: `Board`  
+**Método**: `isLosingBoard()`  
+**Instrucción original**:
+```java
+if (c + 1 < size && current.canMergeWith(grid[r][c + 1])) {
+    return false;
+}
+```
+
+**Instrucción mutada**:
+```java
+if (c + 1 < size && !current.canMergeWith(grid[r][c + 1])) {  // MUTANTE: niega la condición
+    return false;
+}
+```
+
+**Comportamiento incorrecto**: Retorna `false` (no losing) cuando las celdas **NO** pueden fusionarse, y continua el bucle cuando **SÍ** pueden fusionarse. Al final retorna `true` solo si todas las adyacentes *pueden* fusionarse (lógica invertida).
+
+**Por qué la aserción no lo detecta**: En un tablero 2×2 donde todas las adyacentes son iguales (ej. todo 2), el mutante retorna `true` y `size == 2`, satisfaciendo la aserción. En tableros 4×4 la aserción falla por tamaño, no por lógica.
+
+**Prueba para detectar el mutante**:
+```java
+@Test
+public void testMutant3_AllMergeableNotLosing() {
+    Board board = new Board(2, new RandomTileStrategy());
+    // Todas las celdas son 2 -> todas adyacentes pueden fusionarse
+    board.setCell(0, 0, new Cell(2));
+    board.setCell(0, 1, new Cell(2));
+    board.setCell(1, 0, new Cell(2));
+    board.setCell(1, 1, new Cell(2));
+
+    assertFalse("Tablero con fusiones posibles no debe ser losing", board.isLosingBoard());
+}
+```
+
+---
+
+## 6. Evidencia en el código fuente
+
+| Evidencia | Fragmento / Referencia |
+|-----------|------------------------|
+| Tamaño por defecto 4×4 | `public static final int DEFAULT_SIZE = 4;` |
+| Constructores permiten cualquier `size > 0` | `public Board(int size) { ... if (size <= 0) throw ... }` |
+| `isLosingBoard()` no referencia `size == 2` | Método completo usa `size` como límite de bucles, no como condición de retorno |
+| `repOk()` valida `size > 0`, no `size == 2` | `if (size <= 0) return false;` |
+| Juego 2048 estándar es 4×4 | Comentario de clase: "typically 4x4", constante `DEFAULT_SIZE = 4` |
+| `isLosingBoard()` lógica correcta | Verifica `hasEmptyCells()` y fusiones horizontales/verticales sin restricción de tamaño |
+
+---
+
+## 7. Recomendaciones
+
+### Prioridad 1: Eliminar o corregir la aserción
+La aserción `(return == true) ==> (this.size == 2)` es **incorrecta** y debe eliminarse. No refleja ninguna propiedad real del programa.
+
+### Prioridad 2: Ejecutar pruebas de falso positivo
+Ejecutar **`testLosingBoardDefaultSize4x4`** y **`testLosingBoardSize3x3`** para confirmar que `isLosingBoard()` retorna `true` legítimamente con `size != 2`. Estas pruebas validan el comportamiento correcto del programa y demuestran que la aserción produce falsos positivos.
+
+### Prioridad 3: Ejecutar pruebas de mutantes
+Ejecutar las tres pruebas de mutantes (**`testMutant1_EmptyCellsNotLosing`**, **`testMutant2_VerticalMergeNotLosing`**, **`testMutant3_AllMergeableNotLosing`**) sobre la implementación **original** (sin mutaciones) para verificar que detectan errores reales de lógica en `isLosingBoard()`. Estas pruebas son valiosas independientemente de la aserción analizada.
+
+### Prioridad 4: Considerar aserciones correctas para `isLosingBoard()`
+Si se desea una postcondición útil, considerar:
+- `(return == true) ==> (!hasEmptyCells())` — si es losing, no hay celdas vacías.
+- `(return == true) ==> (no hay pares adyacentes fusionables)` — requiere método auxiliar.
+- `(return == false) ==> (hasEmptyCells() || existe fusión posible)` — contrapositiva.
+
+---
+
+**Nota final**: Las pruebas y mutantes presentados son **propuestas de análisis** basadas en la lectura del código fuente. No han sido ejecutados. Su validez debe confirmarse compilándolos y ejecutándolos contra la implementación real de `Board`, `Cell`, `TileStrategy`, `RandomTileStrategy` y `Position`.
